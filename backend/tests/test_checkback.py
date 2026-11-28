@@ -1,8 +1,10 @@
 import asyncio
 from datetime import timedelta
 
+import pytest
+
 from app import geo
-from app.engine import from_na
+from app.engine import from_na, iso
 from app.main import World
 from app.sim import OUTAGE
 
@@ -80,5 +82,101 @@ def test_old_data_does_not_verify():
         case = world.engine.open_case("D101")
         assert case is not None and case["status"] != "verified"
         await world.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("timestamp", [
+    "before_case", "during_outage", "at_restore", "future", "missing", "malformed",
+])
+def test_cellular_test_requires_timestamp_after_restore(timestamp):
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        world.sim.autopilot = False
+        try:
+            await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+            case = world.engine.open_case("D103")
+            world.clock.jump_to(OUTAGE["end"] + timedelta(minutes=1))
+            await world.engine.tick()
+            times = {
+                "before_case": iso(OUTAGE["start"] - timedelta(minutes=1)),
+                "during_outage": iso(OUTAGE["start"] + timedelta(minutes=5)),
+                "at_restore": iso(OUTAGE["end"]),
+                "future": iso(world.clock.now() + timedelta(minutes=1)),
+                "missing": None,
+                "malformed": "not-a-timestamp",
+            }
+            await world.engine.on_device_signal({
+                "msisdn": "61400000103", "kind": "test", "seq": 999, "ts": times[timestamp],
+            })
+            assert world.engine.case(case["id"])["status"] != "verified"
+            assert world.engine.device("D103")["last_test_seq"] == case["seq_at_open"]
+            # An invalid high sequence must not prevent the next valid test.
+            await world.engine.on_device_signal({
+                "msisdn": "61400000103", "kind": "test", "seq": case["seq_at_open"] + 1,
+                "ts": iso(world.clock.now()),
+            })
+            assert world.engine.case(case["id"])["status"] == "verified"
+        finally:
+            await world.close()
+
+    asyncio.run(main())
+
+
+def test_backup_requires_its_own_fresh_test_and_family_confirmation():
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        world.sim.autopilot = False
+        try:
+            await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+            case = world.engine.open_case("D102")
+            payload = {"msisdn": "61400000102", "kind": "test", "seq": 99,
+                       "route": "ethernet", "recipient": "family",
+                       "ts": iso(OUTAGE["start"] - timedelta(minutes=1))}
+            await world.engine.on_device_signal(payload)
+            assert world.engine.device("D102")["backup_status"] != "verified"
+            result = await world.engine.case_action(case["id"], "family_confirmed")
+            assert not result["ok"]
+            payload.update(seq=case["seq_at_open"] + 1, ts=iso(world.clock.now()))
+            await world.engine.on_device_signal(payload)
+            assert world.engine.case(case["id"])["family_test_pending"]
+            assert world.engine.device("D102")["backup_status"] != "verified"
+            result = await world.engine.case_action(case["id"], "family_confirmed")
+            assert result["ok"]
+            assert world.engine.device("D102")["backup_status"] == "verified"
+            assert world.engine.case(case["id"])["status"] == "verified"
+            assert not (await world.engine.case_action(case["id"], "family_confirmed"))["ok"]
+        finally:
+            await world.close()
+
+    asyncio.run(main())
+
+
+def test_unexplained_test_checks_case_time_sequence_and_recipient():
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        world.sim.autopilot = False
+        try:
+            await simulate(world, OUTAGE["start"] + timedelta(minutes=45))
+            case = world.engine.open_case("D104")
+            assert case and not case["outage_id"]
+            payload = {"msisdn": "61400000104", "kind": "test", "seq": case["seq_at_open"] + 1,
+                       "recipient": "centre", "ts": case["opened_at"]}
+            await world.engine.on_device_signal(payload)
+            assert not world.engine.case(case["id"])["family_test_pending"]
+            payload.update(ts=iso(world.clock.now()), recipient="family")
+            await world.engine.on_device_signal(payload)
+            assert not world.engine.case(case["id"])["family_test_pending"]
+            payload.update(recipient="centre", seq=case["seq_at_open"])
+            await world.engine.on_device_signal(payload)
+            assert not world.engine.case(case["id"])["family_test_pending"]
+            payload.update(seq=case["seq_at_open"] + 1)
+            await world.engine.on_device_signal(payload)
+            assert world.engine.case(case["id"])["status"] == "verified"
+        finally:
+            await world.close()
 
     asyncio.run(main())

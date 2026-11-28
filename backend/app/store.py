@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS devices (
     battery_hours REAL,
     connected INTEGER DEFAULT 1,
     last_seen TEXT,
-    last_test_at TEXT, last_test_seq INTEGER DEFAULT 0
+    last_test_at TEXT, last_test_seq INTEGER DEFAULT 0,
+    backup_test_at TEXT, backup_test_seq INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS outages (
     id TEXT PRIMARY KEY,
@@ -54,7 +55,8 @@ CREATE TABLE IF NOT EXISTS cases (
     location_check TEXT, search_area TEXT,
     fixed_by TEXT, family_test_pending INTEGER DEFAULT 0,
     seq_at_open INTEGER DEFAULT 0,
-    people_needed INTEGER DEFAULT 0
+    people_needed INTEGER DEFAULT 0,
+    family_test_route TEXT
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +85,16 @@ class Store:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
+        # Keep existing demo databases usable when upgrading the verification rule.
+        for table, columns in {
+            "devices": {"backup_test_at": "TEXT", "backup_test_seq": "INTEGER DEFAULT 0"},
+            "cases": {"family_test_route": "TEXT"},
+        }.items():
+            existing = {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, definition in columns.items():
+                if name not in existing:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+        self.conn.commit()
 
     def reset(self) -> None:
         with self._lock:

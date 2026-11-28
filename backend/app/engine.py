@@ -8,7 +8,8 @@ Action    Network nudge, device command, guided restart by SMS or call, or a vis
           each with an owner, recorded in the case history.
 
 Rules
-- "Verified" needs a FRESH test sent after the case opened that reached its recipient
+- "Verified" needs a FRESH test sent after restoration (or case opening for an
+  unexplained loss or backup route) that reached its recipient
   (the monitoring centre, or the family, who must confirm). Reconnecting is not enough.
 - If Telstra data is missing, high-risk clients are treated as exposed: lean towards contact.
 - CheckBack adds to the provider's own monitoring. It never hides or switches off an alarm,
@@ -92,7 +93,7 @@ def parse_event_time(value: Any, fallback: datetime) -> datetime:
         if isinstance(value, str) and value:
             dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
             return dt if dt.tzinfo else dt.replace(tzinfo=MELBOURNE)
-    except ValueError:
+    except (ValueError, OverflowError, OSError):
         pass
     return fallback
 
@@ -315,8 +316,9 @@ class Engine:
             case = linked or self._new_case(dev, outage["id"], "awaiting_test", True, None, start,
                                             "Potentially affected: waiting for a fresh test")
             dev = self.device(dev["id"])
-            last_test = from_iso(dev.get("last_test_at"))
-            if dev.get("backup_status") == "verified" and last_test and last_test >= start:
+            backup_test = from_iso(dev.get("backup_test_at"))
+            if (dev.get("backup_status") == "verified" and backup_test and start < backup_test <= now
+                    and (dev.get("backup_test_seq") or 0) > (case["seq_at_open"] or 0)):
                 self._verify(case, "backup route (Ethernet)")
                 continue
             status = "reconnected_test_pending" if dev.get("connected") else "awaiting_test"
@@ -424,15 +426,16 @@ class Engine:
         kind = payload.get("kind", "test")
         route = payload.get("route", "cellular")
         seq = int(payload.get("seq") or 0)
-        ts = parse_event_time(payload.get("ts"), now)
-        changes: dict[str, Any] = {"last_seen": iso(ts)}
+        # A missing or malformed device timestamp cannot prove a test is fresh.
+        invalid_time = datetime.min.replace(tzinfo=MELBOURNE)
+        ts = parse_event_time(payload.get("ts"), invalid_time)
+        if kind == "test" and (ts == invalid_time or ts > now):
+            return {"accepted": False, "reason": "test timestamp missing, invalid or in the future"}
+        if ts == invalid_time:
+            ts = now
+        changes: dict[str, Any] = {"last_seen": iso(max(ts, from_iso(dev.get("last_seen")) or ts))}
         if route == "cellular":
             changes["connected"] = 1
-        if kind == "test":
-            changes["last_test_at"] = iso(ts)
-            changes["last_test_seq"] = max(seq, dev.get("last_test_seq") or 0)
-        if route == "ethernet" and kind == "test":
-            changes["backup_status"] = "verified"
         self.store.update("devices", "id", dev["id"], changes)
         client = self.client_for_device(dev["id"])
         case = self.open_case(dev["id"])
@@ -447,10 +450,24 @@ class Engine:
                 changes["next_action"] = "Connected again: still needs a fresh test"
             self.set_case(case, **changes)
             return {"accepted": True}
-        fresh = kind == "test" and seq > (case["seq_at_open"] or 0)
+        boundary = from_iso(case["opened_at"])
+        if case["outage_id"] and route == "cellular":
+            outage = self.store.one("SELECT * FROM outages WHERE id = ?", (case["outage_id"],))
+            restored = from_iso(outage.get("end_ts")) if outage else None
+            if not restored:
+                return {"accepted": True, "verified": False, "reason": "restoration time unknown"}
+            boundary = max(boundary, restored)
+        fresh = (kind == "test" and route in ("cellular", "ethernet") and ts > boundary
+                 and seq > max(case["seq_at_open"] or 0, dev.get("last_test_seq") or 0)
+                 and payload.get("recipient", "centre") == client["monitoring"])
         if not fresh:
-            return {"accepted": True}
+            return {"accepted": True, "verified": False, "reason": "test does not satisfy freshness or recipient rule"}
+        changes = {"last_test_at": iso(ts), "last_test_seq": seq}
         if route == "ethernet":
+            changes.update(backup_test_at=iso(ts), backup_test_seq=seq)
+        self.store.update("devices", "id", dev["id"], changes)
+        if route == "ethernet" and client["monitoring"] == "centre":
+            self.store.update("devices", "id", dev["id"], {"backup_status": "verified"})
             self.log("signal", f"Fresh test from {client['name']} arrived over the Ethernet backup: alerts are "
                                f"getting through during the outage.", dev["id"], case["id"])
             if case["status"] in ("awaiting_test", "reconnected_test_pending"):
@@ -463,7 +480,7 @@ class Engine:
                 "body": f"TEST alert from {client['name']}'s alarm (sent by the device to family contacts).",
             })
             case = self.set_case(case, status="reconnected_test_pending", reconnected_at=iso(ts),
-                                 family_test_pending=1,
+                                 family_test_pending=1, family_test_route=route,
                                  next_action=f"Waiting for {client['contact_name'] or 'family'} to confirm "
                                              f"the test arrived")
             self.sim.on_family_test(case)
@@ -652,9 +669,13 @@ class Engine:
                                owner or "Field support (unassigned)", "Book a technician visit or replacement",
                                actor)
             elif action == "family_confirmed":
-                if case["family_test_pending"]:
-                    self._verify(case, FIXED_BY.get(case["rung"], "came back by itself") + ", confirmed by family",
-                                 actor)
+                if case["status"] not in OPEN or not case["family_test_pending"]:
+                    return {"ok": False, "error": "no fresh test awaiting family confirmation"}
+                fixed_by = FIXED_BY.get(case["rung"], "came back by itself")
+                if case.get("family_test_route") == "ethernet":
+                    fixed_by = "backup route (Ethernet)"
+                    self.store.update("devices", "id", case["device_id"], {"backup_status": "verified"})
+                self._verify(case, fixed_by + ", confirmed by family", actor)
             elif action == "assign":
                 self.set_case(case, actor=actor, owner=owner or case["owner"],
                               next_action=note or case["next_action"])
