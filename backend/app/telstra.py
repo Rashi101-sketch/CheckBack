@@ -91,12 +91,12 @@ class TelstraClient:
                 result, mode = r.json(), "live"
             except Exception as exc:  # noqa: BLE001 - any failure falls back to mock
                 result = mock()
-                mode = f"live failed ({exc}) - mock used"
+                mode = f"live failed ({type(exc).__name__}) - mock used"
                 status = status if status >= 300 else 0
         else:
             result = mock()
-            if self.s.mode == "live" and not url:
-                mode = "mock (no sandbox URL set)"
+            if self.s.mode == "live":
+                mode = "mock (missing credentials or sandbox URL)"
         self.store.insert("api_log", {
             "sim_ts": self.sim.clock.now().isoformat(timespec="seconds"),
             "api": api, "method": method, "path": display_path,

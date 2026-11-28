@@ -1,0 +1,73 @@
+"""Verify actual sandbox responses without treating mock fallbacks as success."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.catalog import build_demo_data
+from app.config import settings
+from app.sim import SCENARIO_START, SimClock, Simulator
+from app.store import Store
+from app.telstra import TelstraClient
+
+
+async def check(args: argparse.Namespace) -> int:
+    missing = []
+    if settings.mode != "live":
+        missing.append("TELSTRA_MODE=live")
+    if not settings.client_id:
+        missing.append("TELSTRA_CLIENT_ID")
+    if not settings.client_secret:
+        missing.append("TELSTRA_CLIENT_SECRET")
+    if args.api == "all":
+        if not settings.lv_url:
+            missing.append("LV_URL")
+        if not settings.lr_url:
+            missing.append("LR_URL")
+        if not args.msisdn:
+            missing.append("--msisdn (an authorised sandbox number)")
+        if not args.callback or not args.callback.startswith("https://"):
+            missing.append("--callback (your public HTTPS webhook URL)")
+    if missing:
+        print(json.dumps({"verified": False, "missing": missing}, indent=2))
+        return 2
+
+    _, devices, truth = build_demo_data()
+    store = Store(":memory:")
+    simulator = Simulator(SimClock(SCENARIO_START), truth, devices)
+    client = TelstraClient(settings, store, simulator)
+    try:
+        await client.network_status("MELBOURNE", "VIC", "3000")
+        if args.api == "all":
+            await client.loc_subscribe([args.msisdn], args.callback)
+            await client.location_verify(args.msisdn, -37.815, 144.965, 1500)
+            await client.location_retrieve(args.msisdn)
+        rows = store.q("SELECT api, status, mode, correlation_id, summary FROM api_log ORDER BY id")
+        success = all(row["mode"] == "live" and 200 <= row["status"] < 300 for row in rows)
+        success = success and not any("errors" in row["summary"] for row in rows)
+        report = {"verified": success, "calls": rows,
+                  "callback_verified": False,
+                  "callback_note": "Confirm a Telstra-originated callback separately in the running app."}
+        output = json.dumps(report, indent=2)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(output + "\n", encoding="utf-8")
+        print(output)
+        return 0 if success else 1
+    finally:
+        await client.aclose()
+        store.conn.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api", choices=("network", "all"), default="network")
+    parser.add_argument("--msisdn")
+    parser.add_argument("--callback")
+    parser.add_argument("--output", type=Path)
+    raise SystemExit(asyncio.run(check(parser.parse_args())))
