@@ -9,12 +9,13 @@ from app.sim import OUTAGE
 from test_checkback import simulate
 
 
-def test_provider_feed_rejects_stale_test_and_reset_clears_cases():
+def test_provider_feed_rejects_stale_test_and_reset_clears_cases(monkeypatch):
+    monkeypatch.setattr(world, "direct_webhook", True)
     async def main():
-        world.direct_webhook = True
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 assert (await client.get("/api/health")).status_code == 200
+                assert (await client.get("/pitch")).status_code == 200
                 await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
                 case = world.engine.open_case("D103")
                 world.clock.jump_to(OUTAGE["end"] + timedelta(minutes=1))

@@ -439,7 +439,7 @@ class Engine:
         self.store.update("devices", "id", dev["id"], changes)
         client = self.client_for_device(dev["id"])
         case = self.open_case(dev["id"])
-        if not case:
+        if not case and kind != "test":
             return {"accepted": True}
         if kind == "data":
             self.log("signal", f"{client['name']}'s alarm reconnected but only sent old stored data - "
@@ -450,24 +450,28 @@ class Engine:
                 changes["next_action"] = "Connected again: still needs a fresh test"
             self.set_case(case, **changes)
             return {"accepted": True}
-        boundary = from_iso(case["opened_at"])
-        if case["outage_id"] and route == "cellular":
+        boundary = from_iso(case["opened_at"]) if case else invalid_time
+        if case and case["outage_id"] and route == "cellular":
             outage = self.store.one("SELECT * FROM outages WHERE id = ?", (case["outage_id"],))
             restored = from_iso(outage.get("end_ts")) if outage else None
             if not restored:
                 return {"accepted": True, "verified": False, "reason": "restoration time unknown"}
             boundary = max(boundary, restored)
+        baseline = (case["seq_at_open"] or 0) if case else 0
         fresh = (kind == "test" and route in ("cellular", "ethernet") and ts > boundary
-                 and seq > max(case["seq_at_open"] or 0, dev.get("last_test_seq") or 0)
+                 and seq > max(baseline, dev.get("last_test_seq") or 0)
                  and payload.get("recipient", "centre") == client["monitoring"])
         if not fresh:
             return {"accepted": True, "verified": False, "reason": "test does not satisfy freshness or recipient rule"}
         changes = {"last_test_at": iso(ts), "last_test_seq": seq}
         if route == "ethernet":
             changes.update(backup_test_at=iso(ts), backup_test_seq=seq)
+            if client["monitoring"] == "centre":
+                changes["backup_status"] = "verified"
         self.store.update("devices", "id", dev["id"], changes)
+        if not case:
+            return {"accepted": True}
         if route == "ethernet" and client["monitoring"] == "centre":
-            self.store.update("devices", "id", dev["id"], {"backup_status": "verified"})
             self.log("signal", f"Fresh test from {client['name']} arrived over the Ethernet backup: alerts are "
                                f"getting through during the outage.", dev["id"], case["id"])
             if case["status"] in ("awaiting_test", "reconnected_test_pending"):

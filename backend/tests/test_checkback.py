@@ -180,3 +180,28 @@ def test_unexplained_test_checks_case_time_sequence_and_recipient():
             await world.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("device_id, msisdn, recipient", [
+    ("D101", "61400000101", "centre"), ("D102", "61400000102", "family"),
+])
+def test_routine_tests_update_device_baseline_without_an_open_case(device_id, msisdn, recipient):
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        try:
+            device = world.engine.device(device_id)
+            timestamp = iso(world.clock.now())
+            result = await world.engine.on_device_signal({
+                "msisdn": msisdn, "recipient": recipient, "seq": device["last_test_seq"] + 1,
+                "kind": "test", "ts": timestamp,
+            })
+            assert result["accepted"]
+            updated = world.engine.device(device_id)
+            assert updated["last_test_seq"] == device["last_test_seq"] + 1
+            assert updated["last_test_at"] == timestamp
+            assert world.engine.open_case(device_id) is None
+        finally:
+            await world.close()
+
+    asyncio.run(main())
