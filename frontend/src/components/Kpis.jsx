@@ -19,7 +19,7 @@ export default function Kpis({ metrics, phase }) {
       hint: "From service restored to a fresh test",
       tone: "accent",
     },
-    { label: "Telstra API calls", value: has ? m.telstra_api_calls : "—", hint: "Real API demand this outage" },
+    { label: "Telstra API calls", value: has ? m.telstra_api_calls : "-", hint: "Calls during the scenario, including local fixtures" },
   ];
   return (
     <div className="kpis">

@@ -58,7 +58,7 @@ export default function TopBar({ state, phase, run }) {
         </label>
         <button className="btn btn-ghost" onClick={() => run(api.reset)}>Reset</button>
         <span className={`mode ${state.mode === "live" ? "mode-live" : "mode-mock"}`}>
-          Telstra APIs: {state.mode === "live" ? "LIVE sandbox" : "MOCK"}
+          {state.mode === "live" ? "Sandbox requests enabled" : "Local simulation"}
         </span>
       </div>
     </header>

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Circle, CircleMarker, MapContainer, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
 import { STATUS_COLOURS } from "../api.js";
 
@@ -15,6 +15,12 @@ function FlyToSelected({ target }) {
 }
 
 export default function OutageMap({ state, lookup, selectedId, onSelect }) {
+  const [streetMap, setStreetMap] = useState(navigator.onLine);
+  useEffect(() => {
+    const offline = () => setStreetMap(false);
+    window.addEventListener("offline", offline);
+    return () => window.removeEventListener("offline", offline);
+  }, []);
   const outages = state.outages.filter((o) => o.state_now !== "upcoming");
   const selected = state.cases.find((c) => c.id === selectedId);
   let target = null;
@@ -28,12 +34,19 @@ export default function OutageMap({ state, lookup, selectedId, onSelect }) {
   }
   return (
     <div className="map-wrap">
+      <div className="map-status">
+        <span>{streetMap ? "Melbourne · street map" : "Local map · device and outage positions"}</span>
+        <button className="btn" onClick={() => setStreetMap(!streetMap)}>
+          {streetMap ? "Use local map" : "Try street map"}
+        </button>
+      </div>
       <MapContainer center={CENTRE} zoom={14.5} zoomSnap={0.5} scrollWheelZoom className="map">
         <FlyToSelected target={target} />
-        <TileLayer
+        {streetMap && <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+          eventHandlers={{ tileerror: () => setStreetMap(false) }}
+        />}
         {outages.map((o) => (
           <Polygon
             key={o.id}

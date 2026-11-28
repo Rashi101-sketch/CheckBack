@@ -39,10 +39,10 @@ export default function App() {
     async (fn) => {
       try {
         await fn();
+        await refresh();
       } catch (e) {
         setError(e.message);
       }
-      await refresh();
     },
     [refresh],
   );
@@ -84,6 +84,7 @@ export default function App() {
         <section className="panel board-panel">
           {selected ? (
             <CaseDetail
+              key={selected.id}
               state={state}
               lookup={lookup}
               item={selected}
@@ -97,7 +98,8 @@ export default function App() {
       </main>
       <BottomTabs state={state} lookup={lookup} onSelect={setSelectedId} />
       <footer className="footnote">
-        Live vs simulated: Telstra API calls are {state.mode === "live" ? "LIVE (TDev sandbox)" : "MOCK (documented format)"}.
+        {state.mode === "live" ? "Sandbox requests enabled. Check each call in the Telstra API log for live or fallback results. "
+          : "Telstra responses use local fixtures. "}
         Clients, alarms, timing, the provider's test feed and family/operator replies are simulated.
         The reconnect nudge is an API we propose to Telstra. Restart steps are examples a provider would replace.
       </footer>
