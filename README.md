@@ -6,6 +6,10 @@ Built for Telstra IoT Fest 2026 with the four featured APIs: IoT Loss of Connect
 
 - [Architecture and flows](docs/architecture.md)
 - [How the APIs and signals drive behaviour](docs/apis-and-signals.md)
+- [Live demo and sandbox runbook](docs/demo-runbook.md)
+- [Submission handoff](docs/submission.md)
+- [Presentation PDF](docs/submission/pitch.pdf)
+- [Architecture PDF](docs/submission/architecture.pdf)
 
 ## Run it
 
@@ -14,12 +18,12 @@ You need Python 3.11+ and Node 18+.
 ```bash
 cd checkback/backend
 python -m venv .venv
-.venv/Scripts/python -m pip install fastapi "uvicorn[standard]" httpx pytest
+.venv/Scripts/python -m pip install -r requirements.txt
 ```
 
 ```bash
 cd checkback/frontend
-npm install
+npm ci
 npm run build
 ```
 
@@ -29,6 +33,8 @@ cd checkback/backend
 ```
 
 Open http://localhost:8000 and press **Play**. (On macOS or Linux, use `.venv/bin/python`.)
+
+On Windows, after installing the dependencies, run `./start-demo.ps1` from the `checkback` directory. It builds the frontend and starts the console with a dedicated temporary demo database. The **Presentation** button opens the offline HTML slides at `/pitch`. Use the arrow keys to change slides and N to show presenter notes.
 
 For frontend development with hot reload, run `npm run dev` in `frontend/` and open http://localhost:5173. It forwards `/api` and `/webhooks` to the backend.
 
@@ -63,7 +69,7 @@ Copy `backend/.env.example` to `backend/.env`, set `TELSTRA_MODE=live`, and fill
 
 ## What is live and what is simulated
 
-- **Live (in live mode):** OAuth and the four Telstra API calls, plus the webhook endpoint.
+- **Sandbox verification:** inspect each API log row. The verified rehearsals currently use local fixtures. Live calls and carrier-originated callbacks need team credentials and separate checks.
 - **Simulated:** the clients, the alarms and how each recovers, the outage timeline, the provider's test feed, and family and operator replies.
 - **Proposed, not yet a Telstra API:** the reconnect nudge.
 - **Examples only:** restart steps. Each provider loads its own approved procedure per device model.
@@ -75,7 +81,17 @@ cd checkback/backend
 .venv/Scripts/python -m pytest -q
 ```
 
-The tests run the whole outage headless and check each spotlight alarm's outcome. They also check the "old stored data is not a fresh test" rule.
+The tests cover the complete scenario, timestamp and sequence checks, backup evidence, family confirmation, sandbox fallback labels, provider HTTP feed and reset. A case requires a qualifying confirmed test before it can be closed.
+
+From `backend`, run `.venv/Scripts/python scripts/rehearse.py --output ../docs/submission/simulation-results.json` for two deterministic rehearsals. Both reproduce 25 of 26 alarms verified, with seven people needing contact. Recovery effects are simulated, and the 26-person baseline assumes contacting everyone affected.
+
+## Submission materials
+
+The `docs/submission` directory contains the architecture diagram, API explanation, impact summary, six-slide HTML presentation and PDF, and measured simulation output. The HTML deck works offline.
+
+To regenerate the documents, install `tools/requirements.txt` into a development environment, then run `python tools/build_submission.py` from `checkback`. The generator reads the rehearsal output and checks text fit while writing the PDFs.
+
+To create a source and presentation package with Git history, run `python tools/package_submission.py --output PATH_TO_ZIP` from `checkback`. It includes tracked project files and a Git bundle. Environment credentials, databases and installed dependencies are excluded.
 
 ## Layout
 

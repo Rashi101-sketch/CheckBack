@@ -1,0 +1,27 @@
+# Implementation status
+
+Completed on 28 November 2026 against the CheckBack development plan.
+
+| Work | Result |
+|---|---|
+| Fresh-test recovery rule | Enforces timestamp, sequence, route and recipient checks. Delayed tests and invalid timestamps leave verification pending. |
+| Backup and family evidence | Backup has a separate test record. Family-monitored cases require confirmation. Earlier databases receive additive schema updates. |
+| Routine monitoring | Tests received before a case opens still update the device baseline. |
+| Follow-up ownership | Unverified cases remain open. A fresh confirmed test is required before closure. |
+| Offline demo | Local map geometry, accurate API mode labels, and Windows launcher implemented. |
+| Rehearsal | Two deterministic runs give the same outcome after reset. |
+| Sandbox check | CLI reports missing configuration and treats API fallback as failure. Live requests await team credentials. |
+| Materials | Architecture, API explanation, impact summary, HTML slides, PDF slides and presenter notes generated. |
+| Packaging | Source and materials package includes a verified Git bundle of the local commit history. |
+
+## Verification
+
+All 18 backend tests passed, including the provider HTTP feed, reset, and presentation route. The frontend production build succeeded. Two complete local rehearsals each verified 25 of 26 devices, with seven people needing contact and one assigned to field support. The measured median among verified cases was eight simulated minutes after restoration.
+
+The architecture, API explanation, impact summary and all six presentation PDF pages were rendered and visually reviewed. Browser UI verification remains incomplete because the available headless browser could not launch and desktop browser control was unavailable. The local map fallback is implemented and the frontend compiles, while its interactive browser rehearsal still needs confirmation on the presentation laptop.
+
+## External completion
+
+The team needs TDev credentials, authorised sandbox device details and a public callback to verify carrier integration. The D1850 owner needs to upload the package, check access, complete the development fields and confirm Melbourne attendance. An advance recording can be made on the presentation laptop if required by organisers.
+
+Git history is local in the checkback repository. A remote repository has not been configured. The source package includes history.gitbundle for recovery of the committed source.

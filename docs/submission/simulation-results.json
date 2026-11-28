@@ -15,10 +15,10 @@
       "telstra_api_calls": 188,
       "three_ways": [
         {
-          "label": "Today's checks",
-          "signals": "The alarm's daily test only",
+          "label": "Daily-test baseline",
+          "signals": "Scenario assumes a daily check",
           "result": "Unknown",
-          "detail": "A dead alarm shows up at the next missed daily test. Monitoring software commonly alarms after about 25 hours.",
+          "detail": "This comparison assumes devices are checked at the next scheduled daily test.",
           "calls": null
         },
         {
@@ -51,10 +51,10 @@
       "telstra_api_calls": 188,
       "three_ways": [
         {
-          "label": "Today's checks",
-          "signals": "The alarm's daily test only",
+          "label": "Daily-test baseline",
+          "signals": "Scenario assumes a daily check",
           "result": "Unknown",
-          "detail": "A dead alarm shows up at the next missed daily test. Monitoring software commonly alarms after about 25 hours.",
+          "detail": "This comparison assumes devices are checked at the next scheduled daily test.",
           "calls": null
         },
         {
