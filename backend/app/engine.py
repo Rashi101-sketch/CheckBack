@@ -1,0 +1,760 @@
+"""The recovery engine: Signal -> Insight -> Decision -> Action.
+
+Signals   Telstra Loss of Connectivity events, Network Availability outages,
+          Location Verification / Retrieval answers, and the provider's own test signals.
+Insight   Is this silence explained by an outage? Is the alarm really working again?
+Decision  Which rung of the recovery ladder comes next, and who goes first (priority).
+Action    Network nudge, device command, guided restart by SMS or call, or a visit,
+          each with an owner, recorded in the case history.
+
+Rules
+- "Verified" needs a FRESH test sent after the case opened that reached its recipient
+  (the monitoring centre, or the family, who must confirm). Reconnecting is not enough.
+- If Telstra data is missing, high-risk clients are treated as exposed: lean towards contact.
+- CheckBack adds to the provider's own monitoring. It never hides or switches off an alarm,
+  and a person makes every call or visit decision.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import statistics
+from datetime import datetime, timedelta
+from typing import Any
+
+from . import geo
+from .catalog import DEVICE_MODELS
+from .config import MELBOURNE, Settings
+from .sim import OUTAGE, SimClock, Simulator
+from .store import Store, dumps
+from .telstra import TelstraClient
+
+GRACE = timedelta(minutes=15)          # wait this long for alarms to come back by themselves
+NUDGE_WAIT = timedelta(minutes=8)      # after a network nudge
+COMMAND_WAIT = timedelta(minutes=8)    # after an SMS command to the device
+GUIDED_WAIT = timedelta(minutes=30)    # after asking a person to restart it
+NA_POLL = timedelta(minutes=10)        # Network Availability polling, normally
+NA_POLL_ACTIVE = timedelta(minutes=5)  # ...and while an outage is current
+AREA_CHECK_COOLDOWN = timedelta(minutes=2)
+
+OPEN = ("offline_explained", "offline_unexplained", "awaiting_test", "reconnected_test_pending", "needs_follow_up")
+
+STATUS_LABELS = {
+    "offline_explained": "Offline · outage ongoing",
+    "offline_unexplained": "Offline · unexplained",
+    "awaiting_test": "Awaiting test",
+    "reconnected_test_pending": "Reconnected · test pending",
+    "verified": "Verified",
+    "needs_follow_up": "Needs follow-up",
+    "closed": "Closed",
+}
+
+RUNG_LABELS = {
+    "wait": "1 · Wait for it to come back",
+    "nudge": "2 · Network nudge",
+    "device_command": "3 · Device command",
+    "guided_restart": "4 · Guided restart",
+    "visit": "5 · Visit or replacement",
+    "welfare_check": "Welfare check",
+}
+
+FIXED_BY = {
+    None: "came back by itself",
+    "wait": "came back by itself",
+    "welfare_check": "came back by itself",
+    "nudge": "network nudge",
+    "device_command": "device command",
+    "guided_restart": "guided restart",
+    "visit": "support visit",
+}
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.isoformat(timespec="seconds") if dt else None
+
+
+def from_iso(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def from_na(value: str | None) -> datetime | None:
+    """Parse '2025-09-29 21:43:00 Australia/Melbourne'."""
+    if not value:
+        return None
+    core = value.replace("Australia/Melbourne", "").strip()
+    return datetime.strptime(core, "%Y-%m-%d %H:%M:%S").replace(tzinfo=MELBOURNE)
+
+
+def parse_event_time(value: Any, fallback: datetime) -> datetime:
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value / 1000, tz=MELBOURNE)
+        if isinstance(value, str) and value:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=MELBOURNE)
+    except ValueError:
+        pass
+    return fallback
+
+
+def reason_text(code: int | None) -> str:
+    if code in (0, 1):
+        return "detached (switched off or restarting)"
+    if code in (2, 3, 7):
+        return "lost signal (detection time expired)"
+    if code in (4, 5, 8):
+        return "purged (gone for a long time)"
+    if code == 6:
+        return "5G deregistered"
+    return "reason not given"
+
+
+def normalise_msisdn(value: str | None) -> str:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if digits.startswith("0"):
+        digits = "61" + digits[1:]
+    return digits
+
+
+def mask(msisdn: str) -> str:
+    return msisdn[:5] + "…" + msisdn[-3:] if len(msisdn) > 8 else msisdn
+
+
+class Engine:
+    def __init__(self, store: Store, clock: SimClock, sim: Simulator, telstra: TelstraClient,
+                 settings: Settings) -> None:
+        self.store = store
+        self.clock = clock
+        self.sim = sim
+        self.telstra = telstra
+        self.s = settings
+        self.last_poll: datetime | None = None
+        self.area_checked: dict[str, datetime] = {}
+        self.extra_areas: dict[str, dict] = {}
+        self.lv: dict[tuple[str, str], dict] = {}
+        self.nudge_queue: list[int] = []
+        self.nudge_budget = float(settings.nudge_rate_per_min)
+        self.budget_at: datetime | None = None
+        self._lock = asyncio.Lock()
+
+    # ------------------------------------------------------------- lookups
+    def log(self, kind: str, text: str, device_id: str | None = None, case_id: int | None = None,
+            actor: str = "CheckBack") -> None:
+        self.store.insert("events", {"ts": iso(self.clock.now()), "kind": kind, "device_id": device_id,
+                                     "case_id": case_id, "text": text, "actor": actor})
+
+    def device(self, dev_id: str) -> dict:
+        return self.store.one("SELECT * FROM devices WHERE id = ?", (dev_id,)) or {}
+
+    def device_by_msisdn(self, msisdn: str) -> dict | None:
+        m = normalise_msisdn(msisdn)
+        return self.store.one("SELECT * FROM devices WHERE msisdn = ? OR sandbox_msisdn = ?", (m, m))
+
+    def client_for_device(self, dev_id: str) -> dict:
+        return self.store.one(
+            "SELECT c.* FROM clients c JOIN devices d ON d.client_id = c.id WHERE d.id = ?", (dev_id,)) or {}
+
+    def case(self, case_id: int) -> dict | None:
+        return self.store.one("SELECT * FROM cases WHERE id = ?", (case_id,))
+
+    def open_case(self, dev_id: str) -> dict | None:
+        marks = ",".join("?" for _ in OPEN)
+        return self.store.one(
+            f"SELECT * FROM cases WHERE device_id = ? AND status IN ({marks}) ORDER BY id DESC LIMIT 1",
+            (dev_id, *OPEN))
+
+    def current_outages(self) -> list[dict]:
+        return self.store.q("SELECT * FROM outages WHERE state_now = 'current'")
+
+    def set_case(self, case: dict, actor: str = "CheckBack", **changes: Any) -> dict:
+        new_status = changes.get("status")
+        if new_status and new_status != case["status"]:
+            client = self.client_for_device(case["device_id"])
+            self.log("status", f"{client.get('name', '?')}: {STATUS_LABELS[case['status']]} → "
+                               f"{STATUS_LABELS[new_status]}", case["device_id"], case["id"], actor)
+        self.store.update("cases", "id", case["id"], changes)
+        return self.case(case["id"]) or case
+
+    def _new_case(self, dev: dict, outage_id: str | None, status: str, explained: bool,
+                  reason: int | None, opened: datetime, next_action: str) -> dict:
+        case_id = self.store.insert("cases", {
+            "device_id": dev["id"], "outage_id": outage_id, "status": status,
+            "opened_at": iso(opened), "explained": int(explained), "reason_code": reason,
+            "next_action": next_action, "seq_at_open": dev.get("last_test_seq") or 0,
+        })
+        case = self.case(case_id) or {}
+        self._update_priority(case, self.clock.now())
+        return self.case(case_id) or case
+
+    # ------------------------------------------------------------- outages
+    @staticmethod
+    def rings(outage: dict) -> list[geo.Ring]:
+        return geo.parse_wkt(outage.get("affected_area"))
+
+    def device_inside(self, dev: dict, client: dict, outage: dict) -> tuple[bool, str]:
+        if dev.get("carrier") != "Telstra":
+            return False, "not on the Telstra network"
+        if dev.get("kind") == "mobile_pendant":
+            lv = self.lv.get((outage["id"], dev["id"]))
+            if lv:
+                result = lv.get("verificationResult")
+                return result in ("TRUE", "PARTIAL"), f"Location Verification {result}"
+        rings = self.rings(outage)
+        if rings:
+            inside = geo.point_in_area(client["lat"], client["lon"], rings)
+            return inside, "home inside outage area" if inside else "home outside outage area"
+        same = client["postcode"] == outage["postcode"]
+        return same, "same postcode (no area polygon)"
+
+    async def check_area(self, suburb: str, state: str, postcode: str, force: bool = False) -> None:
+        now = self.clock.now()
+        last = self.area_checked.get(postcode)
+        if not force and last and now - last < AREA_CHECK_COOLDOWN:
+            return
+        self.area_checked[postcode] = now
+        resp = await self.telstra.network_status(suburb, state, postcode)
+        for bucket, state_now in (("current", "current"), ("past", "ended"),
+                                  ("near_future", "upcoming"), ("far_future", "upcoming")):
+            for item in resp.get(bucket) or []:
+                await self._upsert_outage(item, state_now)
+
+    async def poll_network(self) -> None:
+        rows = self.store.q(
+            "SELECT DISTINCT c.suburb, c.state, c.postcode FROM clients c "
+            "JOIN devices d ON d.client_id = c.id WHERE d.carrier = 'Telstra'")
+        targets = {(r["suburb"], r["state"], r["postcode"]) for r in rows}
+        targets |= {(a["suburb"], a["state"], a["postcode"]) for a in self.extra_areas.values()}
+        for suburb, state, postcode in sorted(targets):
+            await self.check_area(suburb, state, postcode, force=True)
+        self.last_poll = self.clock.now()
+
+    async def _upsert_outage(self, item: dict, state_now: str) -> None:
+        start = from_na(item.get("start_timestamp"))
+        if not start:
+            return
+        end = from_na(item.get("end_timestamp"))
+        oid = f"{item.get('postcode')}-{start:%Y%m%d%H%M}"
+        row = {
+            "suburb": item.get("suburb"), "state": item.get("state"), "postcode": item.get("postcode"),
+            "start_ts": iso(start), "end_ts": iso(end), "root_cause": item.get("root_cause"),
+            "description": item.get("description"), "is_planned": int(bool(item.get("is_planned"))),
+            "technology": item.get("technology"), "affected_area": item.get("affected_area"),
+            "state_now": state_now,
+        }
+        existing = self.store.one("SELECT * FROM outages WHERE id = ?", (oid,))
+        previous = existing["state_now"] if existing else None
+        if existing:
+            self.store.update("outages", "id", oid, row)
+        else:
+            self.store.insert("outages", {"id": oid, **row})
+        outage = self.store.one("SELECT * FROM outages WHERE id = ?", (oid,)) or {}
+        if state_now == "current" and previous != "current":
+            await self.on_outage_started(outage)
+        if state_now == "ended" and not outage.get("recovery_started_at"):
+            recently = end is not None and self.clock.now() - end < timedelta(hours=12)
+            if previous == "current" or recently:
+                await self.on_outage_ended(outage)
+
+    async def on_outage_started(self, outage: dict) -> None:
+        kind = "planned" if outage["is_planned"] else "unplanned"
+        start = from_iso(outage["start_ts"])
+        self.log("outage", f"Telstra reports a {kind} {outage['technology']} outage in {outage['suburb']} "
+                           f"{outage['postcode']} since {start:%H:%M} ({outage['root_cause']}).")
+        rings = self.rings(outage)
+        if rings:
+            lat, lon, radius = geo.covering_circle(rings)
+        else:
+            sub = next((s for s in geo.SUBURBS if s["postcode"] == outage["postcode"]), geo.SUBURBS[0])
+            lat, lon, radius = sub["lat"], sub["lon"], 2000.0
+        self.store.update("outages", "id", outage["id"],
+                          {"lv_circle": dumps({"lat": lat, "lon": lon, "radius": radius})})
+        # Mobile pendants move: ask the network whether each one is inside the outage area.
+        pendants = self.store.q(
+            "SELECT d.* FROM devices d JOIN clients c ON c.id = d.client_id "
+            "WHERE d.carrier = 'Telstra' AND d.kind = 'mobile_pendant' AND c.postcode = ?",
+            (outage["postcode"],))
+        sem = asyncio.Semaphore(5)
+
+        async def verify(dev: dict) -> None:
+            async with sem:
+                self.lv[(outage["id"], dev["id"])] = await self.telstra.location_verify(
+                    dev["sandbox_msisdn"], lat, lon, radius)
+
+        await asyncio.gather(*(verify(d) for d in pendants))
+        inside = sum(1 for d in pendants
+                     if self.lv.get((outage["id"], d["id"]), {}).get("verificationResult") in ("TRUE", "PARTIAL"))
+        self.log("insight", f"Location Verification: {inside} of {len(pendants)} mobile pendants are inside "
+                            f"the outage area (we learn in or out, never where).")
+        for case in self.store.q("SELECT * FROM cases WHERE status = 'offline_unexplained'"):
+            dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
+            if self.device_inside(dev, client, outage)[0]:
+                self.set_case(case, status="offline_explained", outage_id=outage["id"], explained=1,
+                              next_action="Wait: the Telstra outage explains this")
+
+    async def on_outage_ended(self, outage: dict) -> None:
+        now = self.clock.now()
+        end = from_iso(outage["end_ts"]) or now
+        start = from_iso(outage["start_ts"]) or end
+        self.store.update("outages", "id", outage["id"], {"recovery_started_at": iso(now)})
+        devices = self.store.q(
+            "SELECT d.* FROM devices d JOIN clients c ON c.id = d.client_id "
+            "WHERE d.carrier = 'Telstra' AND c.postcode = ?", (outage["postcode"],))
+        count = 0
+        for dev in devices:
+            client = self.client_for_device(dev["id"])
+            linked = self.store.one("SELECT * FROM cases WHERE device_id = ? AND outage_id = ? "
+                                    "ORDER BY id DESC LIMIT 1", (dev["id"], outage["id"]))
+            if not linked and not self.device_inside(dev, client, outage)[0]:
+                continue
+            count += 1
+            if linked and linked["status"] not in OPEN:
+                # Already verified while we were waiting for Telstra's update: time it from the outage end.
+                if not linked["recovery_from"]:
+                    self.store.update("cases", "id", linked["id"], {"recovery_from": iso(end)})
+                continue
+            case = linked or self._new_case(dev, outage["id"], "awaiting_test", True, None, start,
+                                            "Potentially affected: waiting for a fresh test")
+            dev = self.device(dev["id"])
+            last_test = from_iso(dev.get("last_test_at"))
+            if dev.get("backup_status") == "verified" and last_test and last_test >= start:
+                self._verify(case, "backup route (Ethernet)")
+                continue
+            status = "reconnected_test_pending" if dev.get("connected") else "awaiting_test"
+            self.set_case(case, status=status, rung="wait", rung_started_at=iso(now), recovery_from=iso(end),
+                          next_action="Waiting up to 15 min for a fresh test")
+        self.log("recovery", f"Telstra reports service restored in {outage['suburb']} {outage['postcode']} at "
+                             f"{end:%H:%M}. {count} alarms were potentially affected: post-outage check started.")
+
+    # ------------------------------------------------------- incoming signals
+    async def on_loss_event(self, payload: dict) -> dict:
+        async with self._lock:
+            return await self._on_loss_event(payload)
+
+    async def _on_loss_event(self, payload: dict) -> dict:
+        now = self.clock.now()
+        msisdn = normalise_msisdn(payload.get("msisdn"))
+        raw_reason = payload.get("lossOfConnectReason")
+        reason = int(raw_reason) if isinstance(raw_reason, (int, str)) and str(raw_reason).isdigit() else None
+        when = parse_event_time(payload.get("eventTime"), now)
+        dev = self.device_by_msisdn(msisdn)
+        if not dev:
+            self.log("webhook", f"Loss event for an unknown SIM {mask(msisdn)} ignored.")
+            return {"accepted": False, "reason": "unknown msisdn"}
+        self.store.update("devices", "id", dev["id"], {"connected": 0})
+        client = self.client_for_device(dev["id"])
+        self.log("signal", f"Telstra: {client['name']}'s {dev['model']} lost connectivity - "
+                           f"{reason_text(reason)} (code {reason}).", dev["id"])
+        outage = await self._covering_outage(dev, client)
+        case = self.open_case(dev["id"])
+        if case:
+            self.set_case(case, reason_code=reason)
+            return {"accepted": True, "case": case["id"]}
+        if outage:
+            case = self._new_case(dev, outage["id"], "offline_explained", True, reason, when,
+                                  "Wait: the Telstra outage explains this")
+        else:
+            case = self._new_case(dev, None, "offline_unexplained", False, reason, when,
+                                  "Checking where the device is and whether there is an outage there")
+            asyncio.create_task(self.investigate_unexplained(case["id"]))
+        return {"accepted": True, "case": case["id"]}
+
+    async def _covering_outage(self, dev: dict, client: dict) -> dict | None:
+        if not self.current_outages():
+            # Signal -> check Telstra for the client's area straight away.
+            await self.check_area(client["suburb"], client["state"], client["postcode"])
+        for outage in self.current_outages():
+            if dev["kind"] == "mobile_pendant" and (outage["id"], dev["id"]) not in self.lv:
+                circle = json.loads(outage["lv_circle"]) if outage.get("lv_circle") else None
+                if circle:
+                    self.lv[(outage["id"], dev["id"])] = await self.telstra.location_verify(
+                        dev["sandbox_msisdn"], circle["lat"], circle["lon"], circle["radius"])
+            if self.device_inside(dev, client, outage)[0]:
+                return outage
+        return None
+
+    async def investigate_unexplained(self, case_id: int) -> None:
+        async with self._lock:
+            case = self.case(case_id)
+            if not case or case["status"] != "offline_unexplained":
+                return
+            dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
+            now = self.clock.now()
+            if dev["kind"] != "mobile_pendant":
+                self.set_case(case, status="awaiting_test", rung="wait", rung_started_at=iso(now),
+                              recovery_from=iso(now),
+                              next_action="No outage at the home: waiting 15 min, then remote fixes")
+                return
+            # Where is it? Location Retrieval -> suburb -> is there a Telstra outage there?
+            resp = await self.telstra.location_retrieve(dev["sandbox_msisdn"])
+            area = resp.get("area") or {}
+            center = area.get("center") or {}
+            if not center:
+                lat, lon, radius = client["lat"], client["lon"], 1000
+            else:
+                lat, lon, radius = center["latitude"], center["longitude"], area.get("radius", 500)
+            sub = geo.nearest_suburb(lat, lon)
+            self.extra_areas[sub["postcode"]] = sub
+            await self.check_area(sub["suburb"], sub["state"], sub["postcode"], force=True)
+            for outage in self.current_outages():
+                rings = self.rings(outage)
+                if rings and geo.point_in_area(lat, lon, rings):
+                    self.set_case(case, status="offline_explained", outage_id=outage["id"], explained=1,
+                                  next_action="Wait: there is a Telstra outage where the device is")
+                    return
+            search = {"lat": lat, "lon": lon, "radius": radius, "suburb": sub["suburb"]}
+            self.log("decision", f"No Telstra outage near {sub['suburb'].title()}: {client['name']}'s silence is "
+                                 f"unexplained, so a person checks on them now.", dev["id"], case_id)
+            case = self.set_case(
+                case, status="needs_follow_up", rung="welfare_check", rung_started_at=iso(now),
+                owner="On-duty operator", people_needed=1, search_area=dumps(search),
+                next_action=f"Call {client['name']} or {client['contact_name'] or 'carer'} now. Last network "
+                            f"location: near {sub['suburb'].title()}. If no answer, welfare check.")
+            self._update_priority(case, now)
+            self.sim.on_unexplained(case)
+
+    async def on_device_signal(self, payload: dict) -> dict:
+        async with self._lock:
+            return self._on_device_signal(payload)
+
+    def _on_device_signal(self, payload: dict) -> dict:
+        now = self.clock.now()
+        dev = self.device_by_msisdn(payload.get("msisdn", ""))
+        if not dev:
+            return {"accepted": False}
+        kind = payload.get("kind", "test")
+        route = payload.get("route", "cellular")
+        seq = int(payload.get("seq") or 0)
+        ts = parse_event_time(payload.get("ts"), now)
+        changes: dict[str, Any] = {"last_seen": iso(ts)}
+        if route == "cellular":
+            changes["connected"] = 1
+        if kind == "test":
+            changes["last_test_at"] = iso(ts)
+            changes["last_test_seq"] = max(seq, dev.get("last_test_seq") or 0)
+        if route == "ethernet" and kind == "test":
+            changes["backup_status"] = "verified"
+        self.store.update("devices", "id", dev["id"], changes)
+        client = self.client_for_device(dev["id"])
+        case = self.open_case(dev["id"])
+        if not case:
+            return {"accepted": True}
+        if kind == "data":
+            self.log("signal", f"{client['name']}'s alarm reconnected but only sent old stored data - "
+                               f"not a fresh test.", dev["id"], case["id"])
+            changes = {"reconnected_at": iso(ts)}
+            if case["rung"]:
+                changes["status"] = "reconnected_test_pending"
+                changes["next_action"] = "Connected again: still needs a fresh test"
+            self.set_case(case, **changes)
+            return {"accepted": True}
+        fresh = kind == "test" and seq > (case["seq_at_open"] or 0)
+        if not fresh:
+            return {"accepted": True}
+        if route == "ethernet":
+            self.log("signal", f"Fresh test from {client['name']} arrived over the Ethernet backup: alerts are "
+                               f"getting through during the outage.", dev["id"], case["id"])
+            if case["status"] in ("awaiting_test", "reconnected_test_pending"):
+                self._verify(case, "backup route (Ethernet)")
+            return {"accepted": True}
+        if client["monitoring"] == "family":
+            self.store.insert("messages", {
+                "ts": iso(now), "direction": "out", "channel": "Alarm test",
+                "party": client["contact_name"] or "Family", "device_id": dev["id"], "case_id": case["id"],
+                "body": f"TEST alert from {client['name']}'s alarm (sent by the device to family contacts).",
+            })
+            case = self.set_case(case, status="reconnected_test_pending", reconnected_at=iso(ts),
+                                 family_test_pending=1,
+                                 next_action=f"Waiting for {client['contact_name'] or 'family'} to confirm "
+                                             f"the test arrived")
+            self.sim.on_family_test(case)
+            return {"accepted": True}
+        self._verify(case, FIXED_BY.get(case["rung"], "came back by itself"))
+        return {"accepted": True}
+
+    def _verify(self, case: dict, fixed_by: str, actor: str = "CheckBack") -> None:
+        now = self.clock.now()
+        client = self.client_for_device(case["device_id"])
+        recovery_from = case["recovery_from"]
+        if not recovery_from and case["outage_id"]:
+            outage = self.store.one("SELECT end_ts FROM outages WHERE id = ?", (case["outage_id"],))
+            end = from_iso(outage["end_ts"]) if outage else None
+            recovery_from = iso(min(end, now)) if end else None
+        self.set_case(case, actor=actor, status="verified", verified_at=iso(now), fixed_by=fixed_by,
+                      rung=None, owner=None, next_action="", family_test_pending=0,
+                      recovery_from=recovery_from)
+        self.log("verified", f"{client['name']}'s alarm is verified: a fresh test reached its recipient "
+                             f"({fixed_by}).", case["device_id"], case["id"], actor)
+
+    # ------------------------------------------------------- recovery ladder
+    async def tick(self) -> None:
+        async with self._lock:
+            now = self.clock.now()
+            interval = NA_POLL_ACTIVE if self.current_outages() else NA_POLL
+            if self.last_poll is None or now - self.last_poll >= interval:
+                await self.poll_network()
+            self._process_nudges(now)
+            await self._advance_cases(now)
+
+    async def _advance_cases(self, now: datetime) -> None:
+        marks = ",".join("?" for _ in OPEN)
+        for case in self.store.q(f"SELECT * FROM cases WHERE status IN ({marks})", OPEN):
+            self._update_priority(case, now)
+            rung = case["rung"]
+            if rung not in ("wait", "nudge", "device_command", "guided_restart") or case["family_test_pending"]:
+                continue
+            started = from_iso(case["rung_started_at"])
+            if started is None:
+                continue  # queued for a paced nudge
+            elapsed = now - started
+            dev = self.device(case["device_id"])
+            model = DEVICE_MODELS[dev["model"]]
+            if rung == "wait" and elapsed >= GRACE:
+                if not dev["connected"]:
+                    self._queue_nudge(case)
+                elif model["remote_command"]:
+                    self._enter_command(case, dev)
+                else:
+                    self._enter_guided(case, dev)
+            elif rung == "nudge" and elapsed >= NUDGE_WAIT:
+                if model["remote_command"]:
+                    self._enter_command(case, dev)
+                else:
+                    self._enter_guided(case, dev)
+            elif rung == "device_command" and elapsed >= COMMAND_WAIT:
+                self._enter_guided(case, dev)
+            elif rung == "guided_restart" and elapsed >= GUIDED_WAIT:
+                self._escalate(case, "No fresh test 30 minutes after the guided restart",
+                               "Field support (unassigned)", "Book a technician visit or replacement")
+
+    def _queue_nudge(self, case: dict) -> None:
+        self.set_case(case, rung="nudge", rung_started_at=None,
+                      next_action="Network nudge queued (paced to protect Telstra's network)")
+        self.nudge_queue.append(case["id"])
+
+    def _process_nudges(self, now: datetime) -> None:
+        rate = max(1, self.s.nudge_rate_per_min)
+        if self.budget_at is not None:
+            minutes = (now - self.budget_at).total_seconds() / 60
+            self.nudge_budget = min(float(rate), self.nudge_budget + minutes * rate)
+        self.budget_at = now
+        while self.nudge_queue and self.nudge_budget >= 1:
+            case = self.case(self.nudge_queue.pop(0))
+            if not case or case["status"] not in OPEN or case["rung"] != "nudge":
+                continue
+            self.nudge_budget -= 1
+            dev = self.device(case["device_id"])
+            self.telstra.log_proposed(
+                "Reconnect nudge", f"/proposed/devices/{mask(dev['msisdn'])}/reconnect",
+                "Force SIM to re-register (Cisco Control Center 'Cancel Location' exposed as an API)")
+            self.sim.network_nudge(dev["id"])
+            self.set_case(case, rung_started_at=iso(now),
+                          next_action="Nudge sent: waiting up to 8 min for the SIM to re-register")
+            client = self.client_for_device(dev["id"])
+            self.log("action", f"Network nudge sent for {client['name']}'s alarm "
+                               f"({len(self.nudge_queue)} still queued at {rate}/min).", dev["id"], case["id"])
+
+    def _enter_command(self, case: dict, dev: dict) -> None:
+        now = self.clock.now()
+        client = self.client_for_device(dev["id"])
+        model = DEVICE_MODELS[dev["model"]]
+        self.store.insert("messages", {
+            "ts": iso(now), "direction": "out", "channel": "SMS to device", "party": "Device",
+            "device_id": dev["id"], "case_id": case["id"], "body": f"Command: {model['remote_command']}",
+        })
+        self.sim.device_command(dev["id"])
+        self.set_case(case, rung="device_command", rung_started_at=iso(now),
+                      next_action="SMS command sent to the device: waiting up to 8 min")
+        self.log("action", f"SMS command sent to {client['name']}'s device ({model['remote_command']}).",
+                 dev["id"], case["id"])
+
+    def _enter_guided(self, case: dict, dev: dict) -> None:
+        now = self.clock.now()
+        client = self.client_for_device(dev["id"])
+        model = DEVICE_MODELS[dev["model"]]
+        connected = bool(dev.get("connected"))
+        if client["monitoring"] == "family":
+            contact = client["contact_name"] or "family contact"
+            first = contact.split(" ")[0]
+            steps = " ".join(f"{i}) {s}" for i, s in enumerate(model["restart_steps"], 1))
+            body = (f"Hi {first}, {client['name']}'s alarm hasn't confirmed it's working after today's Telstra "
+                    f"outage. Please help restart it: {steps} Reply DONE when finished.")
+            self.store.insert("messages", {
+                "ts": iso(now), "direction": "out", "channel": "SMS", "party": contact,
+                "device_id": dev["id"], "case_id": case["id"], "body": body,
+            })
+            self.set_case(case, rung="guided_restart", rung_started_at=iso(now), owner=f"Family: {contact}",
+                          people_needed=1, next_action="Family asked to restart it (SMS sent): waiting for a "
+                                                       "reply and a fresh test")
+            self.log("action", f"Guided restart sent by SMS to {contact} for {client['name']}.",
+                     dev["id"], case["id"])
+            self.sim.on_guidance(case, "family_sms")
+        else:
+            who = client["name"] + (f" or {client['contact_name']}" if client["contact_name"] else "")
+            what = "ask for a test press (it is connected)" if connected else "guide a restart"
+            self.set_case(case, rung="guided_restart", rung_started_at=iso(now), owner="Operator queue",
+                          people_needed=1, next_action=f"Call {who} and {what}: approved steps shown")
+            self.log("action", f"Call task created: guided restart for {client['name']}.", dev["id"], case["id"])
+            self.sim.on_guidance(case, "staff_call")
+
+    def _escalate(self, case: dict, why: str, owner: str, next_action: str, actor: str = "CheckBack") -> None:
+        client = self.client_for_device(case["device_id"])
+        self.set_case(case, actor=actor, status="needs_follow_up", rung="visit",
+                      rung_started_at=iso(self.clock.now()), owner=owner, people_needed=1,
+                      next_action=next_action)
+        self.log("decision", f"{client['name']}: {why} → needs follow-up ({owner}).",
+                 case["device_id"], case["id"], actor)
+
+    def _update_priority(self, case: dict, now: datetime) -> None:
+        if not case:
+            return
+        dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
+        if not dev or not client:
+            return
+        parts: list[tuple[str, float]] = [
+            (f"{client['risk']} risk", {"high": 40, "medium": 20, "low": 5}.get(client["risk"], 10)),
+        ]
+        if client["lives_alone"]:
+            parts.append(("lives alone", 15))
+        if dev.get("backup_status") != "verified":
+            parts.append(("no working backup route", 15))
+        opened = from_iso(case["opened_at"]) or now
+        minutes = max(0.0, (now - opened).total_seconds() / 60)
+        parts.append((f"{int(minutes)} min without a confirmed alarm", round(min(30.0, minutes / 6), 1)))
+        if not case["explained"]:
+            parts.append(("silence not explained by an outage", 20))
+        if now.hour >= 22 or now.hour < 7:
+            parts.append(("night-time", 10))
+        score = round(sum(p for _, p in parts), 1)
+        self.store.update("cases", "id", case["id"], {"priority": score, "priority_why": dumps(parts)})
+
+    # ------------------------------------------------------ people's actions
+    async def case_action(self, case_id: int, action: str, owner: str | None = None, note: str | None = None,
+                          actor: str = "Operator") -> dict:
+        async with self._lock:
+            case = self.case(case_id)
+            if not case:
+                return {"ok": False, "error": "no such case"}
+            client = self.client_for_device(case["device_id"])
+            name = client.get("name", "?")
+            if action == "call_reached":
+                self.log("action", f"Reached {name}: guiding the approved restart steps.", case["device_id"],
+                         case_id, actor)
+                self.set_case(case, actor=actor, next_action="Client reached: restart, then press for a test")
+            elif action == "call_unreachable":
+                self._escalate(case, "couldn't reach the client or carer", owner or "Operator queue",
+                               "Try the carer again; if no answer in 30 min, arrange a welfare visit", actor)
+            elif action == "restart_done":
+                self.log("action", f"{name}'s device was restarted.", case["device_id"], case_id, actor)
+                self.sim.physical_restart(case["device_id"])
+                self.set_case(case, actor=actor, next_action="Restarted: waiting for a fresh test")
+            elif action == "test_failed":
+                self._escalate(case, "the test did not arrive after the restart",
+                               owner or "Field support (unassigned)", "Book a technician visit or replacement",
+                               actor)
+            elif action == "family_confirmed":
+                if case["family_test_pending"]:
+                    self._verify(case, FIXED_BY.get(case["rung"], "came back by itself") + ", confirmed by family",
+                                 actor)
+            elif action == "assign":
+                self.set_case(case, actor=actor, owner=owner or case["owner"],
+                              next_action=note or case["next_action"])
+                self.log("action", f"Assigned to {owner}: {note or case['next_action']}", case["device_id"],
+                         case_id, actor)
+            elif action == "note":
+                self.log("note", note or "", case["device_id"], case_id, actor)
+            elif action == "close":
+                self.set_case(case, actor=actor, status="closed", closed_at=iso(self.clock.now()),
+                              next_action="", rung=None)
+            else:
+                return {"ok": False, "error": f"unknown action {action}"}
+            return {"ok": True}
+
+    async def inbound_message(self, case_id: int, body: str, party: str = "Family") -> None:
+        case = self.case(case_id)
+        if not case:
+            return
+        self.store.insert("messages", {
+            "ts": iso(self.clock.now()), "direction": "in", "channel": "SMS reply", "party": party,
+            "device_id": case["device_id"], "case_id": case_id, "body": body,
+        })
+        self.log("message", f"Reply from {party}: \"{body}\"", case["device_id"], case_id, party)
+
+    # ------------------------------------------------------------ reporting
+    def metrics(self) -> dict | None:
+        outage = self.store.one("SELECT * FROM outages WHERE state_now IN ('current','ended') "
+                                "ORDER BY start_ts DESC LIMIT 1")
+        if not outage:
+            return None
+        cases = self.store.q("SELECT * FROM cases WHERE outage_id = ?", (outage["id"],))
+        total = len(cases)
+        fixed: dict[str, int] = {}
+        for c in cases:
+            if c["status"] in ("verified", "closed") and c["fixed_by"]:
+                key = c["fixed_by"].split(",")[0]
+                fixed[key] = fixed.get(key, 0) + 1
+        auto = fixed.get("came back by itself", 0) + fixed.get("backup route (Ethernet)", 0)
+        remote = fixed.get("network nudge", 0) + fixed.get("device command", 0)
+        guided = fixed.get("guided restart", 0)
+        follow = sum(1 for c in cases if c["status"] == "needs_follow_up")
+        open_now = sum(1 for c in cases if c["status"] in OPEN)
+        people = sum(1 for c in cases if c["people_needed"])
+        minutes = []
+        for c in cases:
+            v, r = from_iso(c["verified_at"]), from_iso(c["recovery_from"])
+            if v and r:
+                minutes.append(max(0.0, (v - r).total_seconds() / 60))
+        api_calls = self.store.one("SELECT COUNT(*) AS n FROM api_log WHERE mode NOT LIKE 'proposed%'")
+        return {
+            "outage_id": outage["id"], "outage_state": outage["state_now"],
+            "potentially_affected": total, "verified_auto": auto, "fixed_remotely": remote,
+            "fixed_guided": guided, "needs_follow_up": follow, "still_open": open_now,
+            "people_needed": people, "median_minutes_to_verified": round(statistics.median(minutes), 1)
+            if minutes else None,
+            "telstra_api_calls": api_calls["n"] if api_calls else 0,
+            "three_ways": [
+                {"label": "Today's checks", "signals": "The alarm's daily test only", "result": "Unknown",
+                 "detail": "A dead alarm shows up at the next missed daily test. Monitoring software commonly "
+                           "alarms after about 25 hours.", "calls": None},
+                {"label": "+ Network Availability", "signals": "Outage area and end time",
+                 "result": "Slow", "detail": f"Call all {total} clients in the outage area to check their alarm.",
+                 "calls": total},
+                {"label": "+ Loss of Connectivity + fresh tests", "signals": "Which SIMs dropped, fresh tests, "
+                 "remote fixes",
+                 "result": ("Protected" if open_now == 0 else f"{total - open_now} of {total} confirmed")
+                 if total else "Waiting",
+                 "detail": f"{auto} verified automatically, {remote} fixed remotely, {guided} fixed with a "
+                           f"guided restart, {follow} assigned to support.", "calls": people},
+            ],
+        }
+
+    def snapshot(self) -> dict:
+        cases = self.store.q("SELECT * FROM cases ORDER BY CASE WHEN status IN ('verified','closed') THEN 1 "
+                             "ELSE 0 END, priority DESC, id")
+        for c in cases:
+            c["status_label"] = STATUS_LABELS.get(c["status"], c["status"])
+            c["rung_label"] = RUNG_LABELS.get(c["rung"] or "", "")
+            c["priority_why"] = json.loads(c["priority_why"]) if c["priority_why"] else []
+            c["search_area"] = json.loads(c["search_area"]) if c["search_area"] else None
+            c["reason_text"] = reason_text(c["reason_code"]) if c["reason_code"] is not None else None
+        outages = self.store.q("SELECT * FROM outages ORDER BY start_ts DESC")
+        for o in outages:
+            o["rings"] = [[[lat, lon] for lon, lat in ring] for ring in self.rings(o)]
+            o["lv_circle"] = json.loads(o["lv_circle"]) if o["lv_circle"] else None
+        lv = [{"outage_id": k[0], "device_id": k[1], **v} for k, v in self.lv.items()]
+        return {
+            "now": iso(self.clock.now()), "running": self.clock.running, "speed": self.clock.speed,
+            "mode": self.telstra.mode, "autopilot": self.sim.autopilot,
+            "scenario": {"outage_start": iso(OUTAGE["start"]), "outage_end": iso(OUTAGE["end"]),
+                         "next_sim_event": iso(self.sim.next_event_time())},
+            "outages": outages,
+            "clients": self.store.q("SELECT * FROM clients ORDER BY id"),
+            "devices": self.store.q("SELECT * FROM devices ORDER BY id"),
+            "cases": cases,
+            "location_checks": lv,
+            "events": self.store.q("SELECT * FROM events ORDER BY id DESC LIMIT 150"),
+            "api_log": self.store.q("SELECT * FROM api_log ORDER BY id DESC LIMIT 100"),
+            "messages": self.store.q("SELECT * FROM messages ORDER BY id DESC LIMIT 80"),
+            "metrics": self.metrics(),
+            "models": DEVICE_MODELS,
+            "nudge_queue": len(self.nudge_queue), "nudge_rate": self.s.nudge_rate_per_min,
+        }
