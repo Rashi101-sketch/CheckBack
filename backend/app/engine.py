@@ -684,6 +684,8 @@ class Engine:
             elif action == "note":
                 self.log("note", note or "", case["device_id"], case_id, actor)
             elif action == "close":
+                if not case["verified_at"]:
+                    return {"ok": False, "error": "a fresh confirmed test is required before closing the case"}
                 self.set_case(case, actor=actor, status="closed", closed_at=iso(self.clock.now()),
                               next_action="", rung=None)
             else:
@@ -733,9 +735,9 @@ class Engine:
             if minutes else None,
             "telstra_api_calls": api_calls["n"] if api_calls else 0,
             "three_ways": [
-                {"label": "Today's checks", "signals": "The alarm's daily test only", "result": "Unknown",
-                 "detail": "A dead alarm shows up at the next missed daily test. Monitoring software commonly "
-                           "alarms after about 25 hours.", "calls": None},
+                {"label": "Daily-test baseline", "signals": "Scenario assumes a daily check", "result": "Unknown",
+                 "detail": "This comparison assumes devices are checked at the next scheduled daily test.",
+                 "calls": None},
                 {"label": "+ Network Availability", "signals": "Outage area and end time",
                  "result": "Slow", "detail": f"Call all {total} clients in the outage area to check their alarm.",
                  "calls": total},

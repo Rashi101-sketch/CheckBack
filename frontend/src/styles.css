@@ -61,6 +61,7 @@ h2 { font-size: 17px; margin: 0; }
 .mode-live { background: var(--ok); }
 
 .btn {
+  text-decoration: none;
   border: 1px solid var(--line); background: #fff; color: var(--ink);
   padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 13px;
 }

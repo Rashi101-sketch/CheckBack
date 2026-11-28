@@ -96,9 +96,6 @@ export default function CaseDetail({ state, lookup, item, onClose, run }) {
               onChange={(e) => setOwner(e.target.value)}
             />
             <button className="btn" disabled={!owner} onClick={() => { act("assign", { owner }); setOwner(""); }}>Assign</button>
-            {item.status === "needs_follow_up" && (
-              <button className="btn btn-ghost" onClick={() => act("close")}>Close case</button>
-            )}
           </div>
         </div>
       )}

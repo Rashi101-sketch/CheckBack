@@ -107,6 +107,14 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CheckBack", version="0.2", lifespan=lifespan)
 
 
+@app.get("/pitch", include_in_schema=False)
+async def pitch() -> FileResponse:
+    path = BASE_DIR.parent / "docs" / "submission" / "pitch.html"
+    if not path.exists():
+        raise HTTPException(404, "Build the submission materials before opening the presentation")
+    return FileResponse(path)
+
+
 # ------------------------------------------------------------------ webhook
 @app.post(WEBHOOK_PATH)
 async def loss_of_connectivity_webhook(payload: Any = Body(...)) -> dict:

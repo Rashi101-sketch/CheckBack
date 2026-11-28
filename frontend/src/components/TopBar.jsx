@@ -57,6 +57,7 @@ export default function TopBar({ state, phase, run }) {
           <span>Autopilot</span>
         </label>
         <button className="btn btn-ghost" onClick={() => run(api.reset)}>Reset</button>
+        <a className="btn" href="/pitch" target="_blank" rel="noopener">Presentation</a>
         <span className={`mode ${state.mode === "live" ? "mode-live" : "mode-mock"}`}>
           {state.mode === "live" ? "Sandbox requests enabled" : "Local simulation"}
         </span>
