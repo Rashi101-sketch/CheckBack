@@ -196,17 +196,8 @@ def build_slides(metrics):
                         + '<ul>' + ''.join(f'<li>{html.escape(item)}</li>' for item in slide['items']) + '</ul>'
                         + f'<aside>{html.escape(slide["notes"])}</aside><footer>Synthetic demonstration · {index + 1} / {len(slides)}</footer></section>')
     save(document, "pitch.pdf")
-    content = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CheckBack presentation</title><style>
-*{box-sizing:border-box}body{margin:0;background:#102a43;color:white;font:22px 'Segoe UI',Arial,sans-serif}
-.slide{min-height:100vh;padding:5vh 6vw 10vh;display:none;position:relative}.slide.active{display:block}
-.brand{font-size:14px;font-weight:700;letter-spacing:.09em;color:#91bfff}h1{font-size:clamp(32px,4vw,64px);max-width:1100px;margin:5vh 0 2vh;line-height:1.1}
-.subtitle{color:#b2c9df;font-size:clamp(20px,2.2vw,34px);margin:0 0 5vh}ul{padding-left:26px;max-width:1100px}li{margin:2vh 0;line-height:1.45}li::marker{color:#38c799}
-aside{display:none;background:#1b3a56;color:#d9e9f8;padding:15px;font-size:16px;max-width:1100px}.notes aside{display:block}footer{font-size:13px;color:#b2c9df;position:absolute;bottom:26px}
-nav{position:fixed;bottom:16px;right:24px;display:flex;gap:8px;z-index:2}button,a{font:14px 'Segoe UI',Arial,sans-serif;border:1px solid #809ab2;background:#173b5c;color:white;border-radius:6px;padding:8px 12px;text-decoration:none;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #75a7f5}
-@page{size:landscape;margin:0}@media print{.slide{display:block;page-break-after:always;height:100vh}nav,aside{display:none!important}}
-</style><main>""" + ''.join(sections) + """</main><nav aria-label="Presentation controls"><button id="previous">Previous</button><button id="next">Next</button><button id="notes">Notes</button><a id="console" href="/" target="_blank" rel="noopener">Open console</a></nav>
-<script>if(location.protocol==='file:')document.querySelector('#console').href='http://127.0.0.1:8000/';const slides=[...document.querySelectorAll('.slide')];let index=0;function show(next){index=Math.max(0,Math.min(slides.length-1,next));slides.forEach((slide,i)=>slide.classList.toggle('active',i===index));document.querySelector('#previous').disabled=index===0;document.querySelector('#next').disabled=index===slides.length-1}document.querySelector('#previous').onclick=()=>show(index-1);document.querySelector('#next').onclick=()=>show(index+1);document.querySelector('#notes').onclick=()=>document.body.classList.toggle('notes');document.addEventListener('keydown',event=>{if(['ArrowRight','ArrowLeft',' '].includes(event.key)){event.preventDefault();show(index+(event.key==='ArrowLeft'?-1:1))}if(event.key.toLowerCase()==='n')document.body.classList.toggle('notes')});show(0);</script></html>"""
+    template = Path(__file__).with_name("pitch-template.html").read_text(encoding="utf-8")
+    content = template.replace("__SLIDES__", "\n".join(sections))
     (OUTPUT / "pitch.html").write_text(content, encoding="utf-8")
     (ROOT / "docs" / "pitch-notes.md").write_text(
         "# Seven-minute presentation notes\n\n" + "\n\n".join(
