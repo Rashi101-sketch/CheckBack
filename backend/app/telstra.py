@@ -13,6 +13,7 @@ from __future__ import annotations
 import time
 import uuid
 from typing import Any, Callable
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -28,6 +29,7 @@ class TelstraClient:
         self.sim = sim
         self._token: str | None = None
         self._token_expiry = 0.0
+        self.responses: dict[str, dict] = {}
         self._http = httpx.AsyncClient(timeout=15.0)
 
     @property
@@ -88,9 +90,15 @@ class TelstraClient:
                 r = await self._http.request(method, url, params=params, json=body,
                                              headers=self._headers(correlation_id, token))
                 status = r.status_code
+                result = r.json()
+                if not isinstance(result, dict):
+                    raise RuntimeError("API returned an unexpected response shape")
+                self.responses[api] = result
                 if status >= 300:
                     raise RuntimeError(f"HTTP {status}")
-                result, mode = r.json(), "live"
+                if result.get("errors"):
+                    raise RuntimeError("API returned validation errors")
+                mode = "live"
             except Exception as exc:  # noqa: BLE001 - any failure falls back to mock
                 result = mock()
                 mode = f"live failed ({type(exc).__name__}) - mock used"
@@ -117,20 +125,22 @@ class TelstraClient:
         })
 
     # ----------------------------------------------------------------- APIs
-    async def network_status(self, suburb: str, state: str, postcode: str) -> dict:
+    async def network_status(self, suburb: str, state: str, postcode: str,
+                             demo_timeline: bool = True) -> dict:
         params = {"suburb": suburb, "state": state, "postcode": postcode}
+        query = urlencode(params, quote_via=quote, safe="")
+        path = f"{self.s.na_path}?{query}"
 
         def summarise(r: dict) -> str:
             return (f"{suburb} {postcode}: current {len(r.get('current') or [])}, "
                     f"past {len(r.get('past') or [])}, next 24h {len(r.get('near_future') or [])}")
 
         result = await self._call(
-            "Network Availability", "GET", self.s.api_base + self.s.na_path,
-            f"{self.s.na_path}?suburb={suburb}&state={state}&postcode={postcode}",
+            "Network Availability", "GET", self.s.api_base.rstrip("/") + path, path,
             mock=lambda: self.sim.network_status(suburb, state, postcode),
-            summarise=summarise, params=params,
+            summarise=summarise,
         )
-        if self.s.live:
+        if self.s.live and demo_timeline:
             # Sandbox data is canned: keep its outage area, re-base times onto the demo clock.
             result = self.sim.rebase_network_status(result, suburb, state, postcode)
         return result

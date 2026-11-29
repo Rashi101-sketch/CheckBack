@@ -42,6 +42,15 @@ def test_network_availability_timestamp_format():
     assert (dt.hour, dt.minute) == (21, 43)
 
 
+@pytest.mark.parametrize("timestamp, offset", [
+    ("2026-12-04 01:18:20 Australia/Adelaide", 10.5),
+    ("2026-07-04 01:18:20 Australia/Adelaide", 9.5),
+    ("2026-07-04 01:18:20 Australia/Melbourne", 10),
+])
+def test_network_timestamps_preserve_regional_timezone(timestamp, offset):
+    assert from_na(timestamp).utcoffset().total_seconds() == offset * 3600
+
+
 def test_full_outage_scenario():
     snap = asyncio.run(run_scenario())
     cases = {c["device_id"]: c for c in snap["cases"]}

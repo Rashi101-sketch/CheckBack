@@ -57,6 +57,10 @@ For all APIs, provide an authorised sandbox number and the running server's publ
 
 The all-API check creates a Loss of Connectivity subscription. Success requires all live responses and no subscription errors. Record a carrier-originated callback separately. Set PUBLIC_WEBHOOK_URL and launch with -Mode live for the console.
 
+The portal request supplied by the team uses the base URL https://prod.okapi.ogw.evolve.okapi.telstra.com/telstradev/v1/sandbox. The default network smoke check uses Footscray, VIC, 3011. To test another example, pass --suburb, --state and --postcode. The script retains the raw network response in its report. The console's accelerated scenario remains a simulation.
+
+For the past-issue example, use Box Hill with VIC and 3128. Query encoding uses %20 for spaces. A validation error also occurred for the single-word suburb Scarborough in the portal, so the portal error alone does not establish the cause. Test a complete matching location tuple after resetting the scenario parameters. The team received successful current and planned responses in the portal. Backend verification is still blocked by connection failure in this execution environment.
+
 ## Recording and submission
 
 Use the console as the main presentation. If an advance recording is required, capture the same flow on the presentation laptop. The package includes architecture, API explanation, impact summary, editable HTML slides, and slide PDF. The D1850 owner completes the external submission and confirms Melbourne attendance.

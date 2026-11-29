@@ -42,7 +42,7 @@ async def check(args: argparse.Namespace) -> int:
     simulator = Simulator(SimClock(SCENARIO_START), truth, devices)
     client = TelstraClient(settings, store, simulator)
     try:
-        await client.network_status("MELBOURNE", "VIC", "3000")
+        await client.network_status(args.suburb, args.state, args.postcode, demo_timeline=False)
         if args.api == "all":
             await client.loc_subscribe([args.msisdn], args.callback)
             await client.location_verify(args.msisdn, -37.815, 144.965, 1500)
@@ -51,6 +51,7 @@ async def check(args: argparse.Namespace) -> int:
         success = all(row["mode"] == "live" and 200 <= row["status"] < 300 for row in rows)
         success = success and not any("errors" in row["summary"] for row in rows)
         report = {"verified": success, "calls": rows,
+                  "network_response": client.responses.get("Network Availability"),
                   "callback_verified": False,
                   "callback_note": "Confirm a Telstra-originated callback separately in the running app."}
         output = json.dumps(report, indent=2)
@@ -67,6 +68,9 @@ async def check(args: argparse.Namespace) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", choices=("network", "all"), default="network")
+    parser.add_argument("--suburb", default="Footscray")
+    parser.add_argument("--state", default="VIC")
+    parser.add_argument("--postcode", default="3011")
     parser.add_argument("--msisdn")
     parser.add_argument("--callback")
     parser.add_argument("--output", type=Path)

@@ -22,6 +22,7 @@ import json
 import statistics
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from . import geo
 from .catalog import DEVICE_MODELS
@@ -82,8 +83,12 @@ def from_na(value: str | None) -> datetime | None:
     """Parse '2025-09-29 21:43:00 Australia/Melbourne'."""
     if not value:
         return None
-    core = value.replace("Australia/Melbourne", "").strip()
-    return datetime.strptime(core, "%Y-%m-%d %H:%M:%S").replace(tzinfo=MELBOURNE)
+    parts = value.strip().rsplit(" ", 1)
+    core, timezone = value.strip(), MELBOURNE
+    if len(parts) == 2 and parts[1].startswith("Australia/"):
+        core, name = parts
+        timezone = ZoneInfo(name)
+    return datetime.strptime(core, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone)
 
 
 def parse_event_time(value: Any, fallback: datetime) -> datetime:

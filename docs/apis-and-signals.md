@@ -27,4 +27,6 @@ Inspect each API log row to distinguish live success from fallback. The smoke sc
 
 ## Pilot extensions
 
+The team's portal examples returned current Footscray and planned Prospect records without an affected_area polygon. Those records support postcode-based matching. State comes from the response bucket, while is_planned separately describes whether the outage is planned. Prospect timestamps use Australia/Adelaide. The parser uses IANA timezones, including daylight-saving changes. Direct smoke checks preserve raw responses, while the accelerated console uses the simulated timeline.
+
 Integrate a provider test feed, approved restart procedures, permissions, and an operator workflow. Carrier extensions could include reachability notifications, outage subscriptions, and an approved rate-limited recovery action. Measure time to verification, operator minutes, contacts, false escalations and unresolved cases.

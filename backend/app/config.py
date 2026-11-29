@@ -6,14 +6,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Melbourne is on AEDT (UTC+11) from October to April, which covers the demo period.
-# A fixed offset avoids needing a timezone database on Windows.
-MELBOURNE = timezone(timedelta(hours=11), "AEDT")
+MELBOURNE = ZoneInfo("Australia/Melbourne")
 
 
 def _load_dotenv(path: Path) -> None:
@@ -56,7 +54,7 @@ class Settings:
     # Copy exact URLs from the sandbox's cURL commands if they differ.
     api_base: str = os.getenv(
         "TELSTRA_API_BASE",
-        "https://prod.okapi.ogw.evolve.okapi.telstra.com/mobility/products-api",
+        "https://prod.okapi.ogw.evolve.okapi.telstra.com/telstradev/v1/sandbox",
     )
     na_path: str = os.getenv("NA_PATH", "/network-availability/v1/status")
     loc_path: str = os.getenv("LOC_PATH", "/loss-of-connectivity/v0/subscriptions")

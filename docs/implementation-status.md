@@ -10,13 +10,13 @@ Completed on 28 November 2026 against the CheckBack development plan.
 | Follow-up ownership | Unverified cases remain open. A fresh confirmed test is required before closure. |
 | Offline demo | Local map geometry, accurate API mode labels, and Windows launcher implemented. |
 | Rehearsal | Two deterministic runs give the same outcome after reset. |
-| Sandbox check | CLI reports missing configuration and treats API fallback as failure. Direct portal-token and OAuth authentication are supported. Live requests await the exact sandbox URL and request details. |
+| Sandbox check | CLI reports missing configuration and treats API fallback as failure. Direct portal-token and OAuth authentication are supported. The exact sandbox URL is configured. Portal responses have succeeded, while this runtime cannot complete outbound requests. |
 | Materials | Architecture, API explanation, impact summary, HTML slides, PDF slides and presenter notes generated. |
 | Packaging | Source and materials package includes a verified Git bundle of the local commit history. |
 
 ## Verification
 
-All 20 backend tests passed, including the provider HTTP feed, reset, and presentation route. The frontend production build succeeded. Two complete local rehearsals each verified 25 of 26 devices, with seven people needing contact and one assigned to field support. The measured median among verified cases was eight simulated minutes after restoration.
+All 25 backend tests passed, including the provider HTTP feed, reset, and presentation route. The frontend production build succeeded. Two complete local rehearsals each verified 25 of 26 devices, with seven people needing contact and one assigned to field support. The measured median among verified cases was eight simulated minutes after restoration.
 
 The architecture, API explanation, impact summary and all six presentation PDF pages were rendered and visually reviewed. Browser UI verification remains incomplete because the available headless browser could not launch and desktop browser control was unavailable. The local map fallback is implemented and the frontend compiles, while its interactive browser rehearsal still needs confirmation on the presentation laptop.
 
