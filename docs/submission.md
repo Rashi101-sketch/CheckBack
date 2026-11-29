@@ -14,6 +14,8 @@ The verified rehearsals use local fixtures. Update the submission with specific 
 
 ## Deliverables
 
+Current code package includes source, compiled frontend assets, Git history, seven-slide presentation, architecture/API/impact PDFs, deployment and security guides, commercial assumptions, test evidence and judging alignment. Use the landing page at `/` and the working demonstration at `/console`. The source code supports a permitted functional-simulation submission; real backend authentication and carrier callbacks remain unverified. Session recording/transcript availability and supplied-slide evidence are recorded in `judging-and-session-review.md`.
+
 - README.md and start-demo.ps1 for setup and the working console.
 - docs/demo-runbook.md for the live demo and sandbox checks.
 - docs/submission/architecture.pdf for components and flows.

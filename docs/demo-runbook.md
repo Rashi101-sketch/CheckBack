@@ -1,66 +1,47 @@
-# Live demonstration runbook
+# Demonstration and submission runbook
 
-## Prepare the laptop
+## Start
 
-From the checkback directory, install dependencies once.
+Run `./start-demo.ps1` from the repository root after installing dependencies as described in README. Alternatively use `docker compose up --build -d` on a machine with Docker. Open `/` for the landing page, `/console` for operations and `/pitch` for the presentation. Default local port is 8000. Keep the server running.
 
-```powershell
-python -m venv backend/.venv
-backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
-npm.cmd ci --prefix frontend
-.\start-demo.ps1
-```
+The local map is the default; internet tiles are optional. The bundled dataset is synthetic and disposable. Public hosting must use the deployment settings in `deployment.md`.
 
-Open http://127.0.0.1:8000/. The launcher builds the frontend and uses a dedicated temporary demo database. Reset restores the synthetic scenario. Default mode uses local fixtures.
+## Two-minute proof point
 
-## Present the recovery
+1. Show the landing-page question: the network is back, but is the alarm?
+2. Open `/console` and click **Run proof point**. This resets and runs the entire deterministic simulation, then pauses. It uses local fixtures and is disabled in live sandbox mode.
+3. Show **Same outage, three ways**: 25 of 26 confirmed, seven people to contact and one unresolved case. The comparison baseline assumes contacting all 26 potentially affected clients.
+4. Open Joan: a qualifying test reached the centre. Open Arthur: family receipt confirmation was required after a guided restart. Open Margaret: a failed test keeps the case open with Field support - R. Patel.
+5. Show the API log. Explain how outage, loss and location signals changed decisions. Distinguish local fixtures and simulated actions from actual sandbox requests. A reconnect never verifies recovery.
+6. Finish with the single-provider shadow-pilot ask. Do not claim achieved customer savings or production readiness.
 
-1. Open http://127.0.0.1:8000/pitch for the slide deck. Arrow keys change slides. N toggles presenter notes.
-2. Switch to the console. Set Speed to 240x and keep Autopilot on for scripted replies.
-3. Click Reset, Outage start, and Play. Loss notifications and the outage response create an incident.
-4. Let the scenario reach 05:40 to include Ken's loss outside the outage area. Show the separate investigation and location area, then use Restore to move forward.
-5. After restoration, open Joan's verified case and show the fresh test.
-6. Open Arthur's case and show the guided restart, family reply and confirmed test.
-7. Open Margaret's case. Her failed test leaves a named field-support owner.
-8. Open Same outage, three ways. Final result is 25 of 26 verified and seven people to contact against the demonstration's 26-person call-everyone baseline.
-9. Use Telstra API log to show individual modes. State that clients, timing, recovery effects and replies are simulated.
+## Dynamic walkthrough
 
-Use local map to rehearse without external street tiles. Device positions and outage geometry remain interactive. Keep the backend running during internet loss.
+Reset, choose 240x, leave **Scripted replies** on, click Outage start and Play. Show incident creation. At 05:40, Ken's loss outside the outage demonstrates a separate location investigation. Click Restore to move close to 07:00; let the recovery ladder run. Show automatic tests, independent Ethernet backup, family confirmation and the unresolved exception.
 
-## Repeatable checks
+For hands-on operator actions, turn Scripted replies off. Record reached/unreachable, restart, failed test, ownership or notes in the case detail. Closing remains blocked until a qualifying confirmed test exists.
 
-```powershell
-Push-Location backend
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\rehearse.py --output ..\docs\submission\simulation-results.json
-Pop-Location
-```
+## Seven-minute pitch
 
-The rehearsal uses its own temporary database, performs two full runs, checks spotlight cases, and requires identical results after reset.
+Open `/pitch`. Arrow keys change slides; N toggles presenter notes. The deck follows problem, idea, demonstration, value, technical credibility and scale/pilot. The HTML also works as an offline file; its Open console link points to localhost:8000/console in that mode. The PDF is the sharing copy. Rehearse with `docs/pitch-notes.md`.
 
-## Verify TDev
+## Sandbox checks
 
-Copy backend/.env.example to backend/.env. Fill in credentials and exact endpoints from TDev. Keep the file local. From backend, run the smallest check first.
+Credentials stay in the ignored backend/.env or the terminal environment. A raw TELSTRA_ACCESS_TOKEN takes precedence over OAuth. Match the account, selected API key and full endpoint from the portal. The official event page has separate Australian and international account instructions; international participants may need to accept the hackathon account invitation and select its key. This is a setup path to verify, not a proven explanation for the current 401.
 
-For a token generated in the portal, set TELSTRA_ACCESS_TOKEN to the raw token in backend/.env. This supports calls without a client ID and secret. A configured token takes precedence over OAuth credentials and must be replaced locally when it expires. Copy the full request URL, parameters and any scenario headers from the portal's cURL example before testing the connection.
+From backend, with TELSTRA_MODE=live:
 
 ```powershell
-$env:TELSTRA_MODE = 'live'
-.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api network
+.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api network --suburb Footscray --state VIC --postcode 3011
+.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api location --msisdn YOUR_AUTHORISED_SANDBOX_NUMBER
 ```
 
-For all APIs, provide an authorised sandbox number and the running server's public HTTPS callback.
+`--api all` additionally creates a subscription and requires `--callback YOUR_HTTPS_CALLBACK`. A successful subscription is not callback-delivery evidence. The sandbox is stateless. No carrier callback, production location access or successful backend authentication is claimed. See the API audit for the 51 portal presets.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api all --msisdn YOUR_SANDBOX_NUMBER --callback YOUR_HTTPS_WEBHOOK_URL
-```
+## Verify locally
 
-The all-API check creates a Loss of Connectivity subscription. Success requires all live responses and no subscription errors. Record a carrier-originated callback separately. Set PUBLIC_WEBHOOK_URL and launch with -Mode live for the console.
+Run the backend tests, frontend production build and `backend/scripts/rehearse.py` after changes. Rehearsals use their own temporary database. Check HTTP routes and the full UI on the presentation computer. CI performs automated checks; its online execution is a separate result.
 
-The portal request supplied by the team uses the base URL https://prod.okapi.ogw.evolve.okapi.telstra.com/telstradev/v1/sandbox. The default network smoke check uses Footscray, VIC, 3011. To test another example, pass --suburb, --state and --postcode. The script retains the raw network response in its report. The console's accelerated scenario remains a simulation.
+## Before Mark Complete
 
-For the past-issue example, use Box Hill with VIC and 3128. Query encoding uses %20 for spaces. A validation error also occurred for the single-word suburb Scarborough in the portal, so the portal error alone does not establish the cause. Test a complete matching location tuple after resetting the scenario parameters. The team received successful current and planned responses in the portal. Backend verification is still blocked by connection failure in this execution environment.
-
-## Recording and submission
-
-Use the console as the main presentation. If an advance recording is required, capture the same flow on the presentation laptop. The package includes architecture, API explanation, impact summary, editable HTML slides, and slide PDF. The D1850 owner completes the external submission and confirms Melbourne attendance.
+Use the existing NovaSync D1850 card. Supply an accessible package link, API description, elevator pitch and confirmed finale availability. Test the link from another browser/account. Include the architecture, API behaviour, impact summary, slides, source and this live-demo runbook. Recording a video is optional when a live demonstration is accepted; no recording is included here. Completing source code does not submit the portal form.

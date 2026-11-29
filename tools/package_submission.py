@@ -19,6 +19,10 @@ def package(output: Path):
         raise SystemExit("Commit the final project changes before packaging its source and history.")
     tracked = git("ls-files", "-z").decode("utf-8").split("\0")
     files = [ROOT / name for name in tracked if name]
+    frontend = ROOT / "frontend" / "dist"
+    if not (frontend / "index.html").exists():
+        raise SystemExit("Build the frontend before packaging the working demonstration.")
+    compiled = sorted(path for path in frontend.rglob("*") if path.is_file())
     for file in files:
         if file.name == ".env" or ".venv" in file.parts or "node_modules" in file.parts:
             raise SystemExit("Private environment or installed dependencies were found in tracked files.")
@@ -33,6 +37,8 @@ def package(output: Path):
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for file in files:
                 archive.write(file, "checkback/" + file.relative_to(ROOT).as_posix())
+            for file in compiled:
+                archive.write(file, "checkback/" + file.relative_to(ROOT).as_posix())
             archive.write(bundle, "checkback/history.gitbundle")
             archive.writestr("checkback/RESTORE_HISTORY.txt",
                              "To clone the complete committed source history, run:\n"
@@ -40,7 +46,7 @@ def package(output: Path):
         with zipfile.ZipFile(output) as archive:
             if archive.testzip() is not None:
                 raise SystemExit("Archive validation failed.")
-    print(f"Created {output} with {len(files)} project files and verified Git history.")
+    print(f"Created {output} with {len(files)} project files, {len(compiled)} compiled UI assets and verified Git history.")
 
 
 if __name__ == "__main__":

@@ -9,9 +9,9 @@ import fitz
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs" / "submission"
-NAVY = (0.06, 0.16, 0.26)
-BLUE = (0.12, 0.37, 0.75)
-GREEN = (0.12, 0.54, 0.37)
+NAVY = (0.03, 0.11, 0.14)
+BLUE = (0.03, 0.42, 0.37)
+GREEN = (0.05, 0.55, 0.39)
 GRAY = (0.32, 0.39, 0.45)
 PALE = (0.95, 0.97, 0.99)
 
@@ -84,7 +84,7 @@ def build_architecture():
     page.draw_line((623, 374), (219, 374), color=GRAY, width=1.4)
     arrow(page, (400, 435), (442, 435))
     text(page, (38, 497, 804, 540),
-         "Verified rehearsals use local fixtures. Clients, outage timing, device feeds, recovery effects and replies are simulated. The reconnect nudge is proposed. Live sandbox calls and carrier callbacks require separate verification.", 10, GRAY)
+         "Public mode: synthetic fixtures, external ingestion disabled. Restricted mode: separate operator and ingestion keys. Clients, timing, feeds and recovery effects are simulated. Carrier callbacks and successful backend sandbox authentication require separate evidence.", 10, GRAY)
     footer(page)
     page.get_pixmap(matrix=fitz.Matrix(2, 2)).save(OUTPUT / "architecture.png")
     save(document, "architecture.pdf")
@@ -108,7 +108,7 @@ def build_api_explanation():
         y += 105 if title == "Provider test evidence" else 87
     text(page, (38, 635, 557, 661), "Verified implementation", 15, NAVY, True)
     text(page, (38, 668, 557, 774),
-         "Two rehearsals used local fixtures and reproduced 25 of 26 devices verified, with seven people needing contact. Recovery actions, device feeds and replies are simulated. The reconnect nudge is a proposed API. Each sandbox log row distinguishes live success from fallback. Sandbox calls and carrier-originated callbacks remain unverified without team credentials.", 11, GRAY)
+         "Two rehearsals reproduce 25 of 26 devices verified and seven people needing contact. Recovery effects and replies are simulated; the nudge is proposed. The portal audit exercised 51 presets. Backend requests reached the gateway but returned 401. Carrier callback delivery remains unverified. API logs identify evidence provenance.", 11, GRAY)
     footer(page)
     save(document, "apis-and-signals.pdf")
 
@@ -145,47 +145,54 @@ def build_impact(metrics):
 
 def build_slides(metrics):
     slides = [
-        {"title": "CheckBack", "subtitle": "Recovery verification for personal alarms", "items": [
-            "When service returns, confirm which alarms can deliver an alert again.",
+        {"title": "The network is back. Is the alarm?", "subtitle": "CheckBack / NovaSync / Telstra IoT Fest 2026", "items": [
+            "Confirm recovery with a fresh test, not a reconnect.",
             "Give every unresolved case a person responsible for follow-up."],
-         "notes": "0:00-0:45. Introduce Margaret as a synthetic persona. A network restore leaves the provider with the task of checking individual alarms. Team NovaSync."},
+         "notes": "0:00-0:35. Problem and hook. Introduce Margaret as a synthetic persona. A network restore leaves the provider with the task of checking individual alarms. Team NovaSync: Rashi, Shivendra and Sonal."},
         {"title": "The monitoring team's recovery task", "subtitle": "Customer contact, restarts, tests and technical follow-up", "items": [
             "Two provider conversations described these steps after an outage.",
             "The operator needs a list of devices still awaiting a confirmed alert.",
             "CheckBack combines carrier evidence with the provider's test feed."],
-         "notes": "0:45-1:30. Evidence comes from the team's 26 November provider-feedback notes. Keep providers anonymous unless permission is obtained. Avoid claiming a general recovery rate from two conversations."},
+         "notes": "0:35-1:15. Customer value. Evidence comes from the team's 26 November provider-feedback notes. Keep providers anonymous. Two conversations establish workflow needs, not market-wide recovery rates or willingness to pay."},
         {"title": "Live recovery demonstration", "subtitle": "Show the console", "items": [
             "Joan sends a fresh test and is verified.",
             "Arthur's family confirms the test after a guided restart.",
             "Margaret's failed test leaves a named field-support owner."],
-         "notes": "1:30-3:30. Open the console. Reset, set 240x, Outage start, Play. Let Ken's 05:40 branch appear if showing location, then Restore. Show three cases and the comparison board. API replies, timing and recovery effects are simulated in this rehearsed run."},
+         "notes": "1:15-3:00. Demonstrate one proof point at /console. Use Run proof point for the bounded complete scenario; inspect Joan, Arthur and Margaret, then the comparison board. For a longer dynamic walkthrough use Reset, 240x, Outage start, Play, Restore. All recovery effects in this run are simulated. Do not claim carrier-originated callbacks."},
         {"title": "How network signals drive decisions", "subtitle": "Each API contributes to the workflow", "items": [
             "Loss of Connectivity opens the device case.",
             "Network Availability starts recovery after service restoration.",
             "Location APIs investigate mobile losses outside the outage area.",
             "A qualifying provider test confirms that an alert arrived."],
-         "notes": "3:30-4:30. Show API log rows if requested. Carrier calls are live only when a successful row says live. Reconnect nudge is proposed. Fresh tests enforce timestamp, sequence and recipient checks. Family confirmation remains required."},
+         "notes": "3:00-4:00. Network APIs and system thinking. Show API log provenance. All four adapters have decision roles. Portal requests were observed, but backend authentication still returns 401; local fixture demonstration is valid and labelled. Raw API evidence differs from simulated timeline. Reconnect nudge is proposed."},
         {"title": "Reproduced simulation results", "subtitle": "Two full runs with identical outcomes", "items": [
             f"{metrics['potentially_affected'] - metrics['still_open']} of {metrics['potentially_affected']} alarms verified.",
             f"{metrics['people_needed']} people to contact against a 26-person call-everyone baseline.",
             f"{metrics['median_minutes_to_verified']:g} simulated minutes median among verified cases.",
             "One unresolved case remains assigned to field support."],
-         "notes": "4:30-5:30. Source is simulation-results.json. Clients, recovery effects and responses are synthetic. The call-everyone baseline is a scenario assumption. Five remote recoveries depend on the simulated proposed nudge and device commands. Actual savings require a pilot."},
+         "notes": "4:00-4:50. Value. Source is simulation-results.json. The call-everyone baseline is an assumption; clients, recovery effects and replies are synthetic. Five remote recoveries depend on simulated nudge/device actions. Actual savings require a pilot."},
+        {"title": "Built to keep uncertainty visible", "subtitle": "Technical execution, access boundaries and deployment", "items": [
+            "Unverified cases stay open; failed tests retain an owner.",
+            "Public demo uses synthetic data and disables external ingestion.",
+            "Restricted mode separates operator access and signal ingestion.",
+            "Container recipe, CI, security tests and repeatable rehearsals."],
+         "notes": "4:50-5:40. Technical quality. Explain request limits, validation, security headers, server-only credentials and the offline map. A single-process resettable demo is not a production alarm platform. Container runtime and full browser QA still require independent verification; refer to the release report."},
         {"title": "Provider pilot and commercial model", "subtitle": "Validate the workflow with one provider and a few postcodes", "items": [
             "Run alongside existing monitoring with an approved test feed.",
             "Measure verification time, operator minutes and follow-up visits.",
             "Test a per-device subscription against measured operating savings.",
             "Ask Telstra for sandbox access and an agreed recovery integration."],
-         "notes": "5:30-7:00. Explain data permissions, approved restart procedures and human follow-up. The first pilot establishes recovery rates and willingness to pay. Expansion follows pilot evidence. Ask for one provider introduction and a technical integration discussion."},
+         "notes": "5:40-7:00. Commercial thinking and scale. Start with one provider and a few postcodes in shadow mode. An illustrative 500-device cohort at AUD 0.50/device/month is AUD 250 monthly revenue, not a validated price. Integration and API costs must be measured. Avoid invented TAM. Ask for one provider introduction and a technical integration discussion. Finish: verify the alarm, own the exception."},
     ]
     document = fitz.open()
     sections = []
     for index, slide in enumerate(slides):
         page = document.new_page(width=960, height=540)
         page.draw_rect(page.rect, fill=NAVY, color=None)
-        text(page, (50, 32, 910, 58), "NOVASYNC / TELSTRA IOT FEST 2026", 12, (0.55, 0.75, 1), True)
+        page.draw_rect(fitz.Rect(0, 0, 10, 540), fill=(0.65, 0.93, 0.79), color=None)
+        text(page, (50, 32, 910, 58), "NOVASYNC / TELSTRA IOT FEST 2026", 12, (0.65, 0.85, 0.77), True)
         text(page, (50, 83, 910, 160), slide["title"], 36, (1, 1, 1), True)
-        text(page, (50, 169, 910, 222), slide["subtitle"], 20, (0.66, 0.78, 0.90))
+        text(page, (50, 169, 910, 222), slide["subtitle"], 20, (0.67, 0.81, 0.80))
         for item_index, item in enumerate(slide["items"]):
             y = 247 + item_index * 56
             page.draw_circle((57, y + 10), 3, color=None, fill=(0.22, 0.78, 0.6))

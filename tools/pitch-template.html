@@ -8,7 +8,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: #102a43;
+      background: #071b23;
       color: white;
       font: 22px 'Segoe UI', Arial, sans-serif;
     }
@@ -17,16 +17,17 @@
       padding: 5vh 6vw 10vh;
       display: none;
       position: relative;
+      border-left: 10px solid #a9efcc;
     }
     .slide.active { display: block; }
-    .brand { font-size: 14px; font-weight: 700; letter-spacing: .09em; color: #91bfff; }
+    .brand { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: #a9efcc; }
     h1 {
       font-size: clamp(32px, 4vw, 64px);
       max-width: 1100px;
       margin: 5vh 0 2vh;
       line-height: 1.1;
     }
-    .subtitle { color: #b2c9df; font-size: clamp(20px, 2.2vw, 34px); margin: 0 0 5vh; }
+    .subtitle { color: #afcfcb; font-size: clamp(20px, 2.2vw, 34px); margin: 0 0 5vh; }
     ul { padding-left: 26px; max-width: 1100px; }
     li { margin: 2vh 0; line-height: 1.45; }
     li::marker { color: #38c799; }
@@ -65,11 +66,11 @@
     <button id="previous">Previous</button>
     <button id="next">Next</button>
     <button id="notes">Notes</button>
-    <a id="console" href="/" target="_blank" rel="noopener">Open console</a>
+    <a id="console" href="/console" target="_blank" rel="noopener">Open console</a>
   </nav>
   <script>
     if (location.protocol === 'file:') {
-      document.querySelector('#console').href = 'http://127.0.0.1:8000/';
+      document.querySelector('#console').href = 'http://127.0.0.1:8000/console';
     }
     const slides = [...document.querySelectorAll('.slide')];
     let index = 0;

@@ -1,5 +1,9 @@
 # CheckBack architecture
 
+The application is served at `/` (landing), `/console` (operations) and `/pitch` (presentation). Public deployment mode uses synthetic fixtures and disables external ingestion. A restricted sandbox workspace separates operator and ingestion keys, validates hosts/origins and bounds inputs, bodies and mutation rates. See [deployment](deployment.md) and [security scope](../SECURITY.md).
+
+The demonstrator is intentionally single-process and resets its synthetic SQLite records at startup or reset. A production pilot must separate live event processing and persistent records from the simulation clock. A container recipe is included; container execution and interactive browser checks remain external verification items.
+
 CheckBack joins carrier outage evidence with the alarm provider's test feed. It ranks unresolved devices and records a responsible person for follow-up. The verified prototype runs with synthetic clients and local fixtures. Each sandbox request is identified individually in the API log.
 
 ```mermaid

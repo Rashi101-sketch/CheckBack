@@ -1,5 +1,13 @@
 # Implementation status
 
+## Submission build update
+
+The current release adds the landing page at `/`, recovery workspace at `/console`, a deterministic proof-point control, seven-slide presentation, bounded HTTP security controls, public/restricted deployment modes, pinned runtime requirements, container/Compose recipes and CI configuration. All 42 backend tests pass, the production frontend builds, both rehearsals match, Python dependency consistency passes, and the PDFs have been rendered and visually checked. See [release verification](submission/release-verification.json), [judging evidence](judging-and-session-review.md) and [deployment](deployment.md).
+
+Current limits: the browser cannot reach this environment's running localhost service; Docker is unavailable; external vulnerability auditing is blocked by DNS; backend API authentication still returns 401 in the user-supplied terminal output. No successful hosted deployment or carrier callback is claimed. The three session links/availability were checked, with Session 3 content grounded in supplied slides; unavailable transcripts are not invented.
+
+Earlier status entries below are historical.
+
 Updated 29 November 2026: the [API audit](api-audit-2026-11-29.md) records 51 portal scenarios across all four project APIs. Expected JSON outcomes were observed for 50; delete-success returned the documented empty body without independently exposed transport status. Direct backend access still fails with ConnectError. The adapter now preserves 207 partial success, uses location x-correlator headers and default sandbox paths, and explicitly labels the simulated network timeline. Backend validation is now 31 passing tests; the frontend production build and two deterministic rehearsals pass. Interactive local browser verification remains incomplete after connection refusal. Earlier completion notes below are historical.
 
 Completed on 28 November 2026 against the CheckBack development plan.
