@@ -1,5 +1,7 @@
 # Implementation status
 
+Updated 29 November 2026: the [API audit](api-audit-2026-11-29.md) records 51 portal scenarios across all four project APIs. Expected JSON outcomes were observed for 50; delete-success returned the documented empty body without independently exposed transport status. Direct backend access still fails with ConnectError. The adapter now preserves 207 partial success, uses location x-correlator headers and default sandbox paths, and explicitly labels the simulated network timeline. Backend validation is now 31 passing tests; the frontend production build and two deterministic rehearsals pass. Interactive local browser verification remains incomplete after connection refusal. Earlier completion notes below are historical.
+
 Completed on 28 November 2026 against the CheckBack development plan.
 
 | Work | Result |

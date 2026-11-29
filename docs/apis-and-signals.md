@@ -1,5 +1,7 @@
 # How APIs and signals drive CheckBack
 
+For the 29 November portal test results, request contracts and remaining limitations, see [the four-API audit](api-audit-2026-11-29.md). The 51 presets include negative tests. Location responses are fixed sample data, and the connectivity sandbox does not store subscriptions or verify callback delivery. A successful API response is not evidence that an alarm can deliver a fresh test.
+
 | API | Input and response | Decision and action |
 |---|---|---|
 | IoT Loss of Connectivity | SIM numbers and callback URL. Loss notification with SIM, event time and reason. | Opens a device case and checks whether an outage explains the loss. |
