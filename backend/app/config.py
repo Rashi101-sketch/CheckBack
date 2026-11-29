@@ -43,7 +43,7 @@ class Settings:
 
     access_token: str = field(default=os.getenv("TELSTRA_ACCESS_TOKEN", "").strip(), repr=False)
     client_id: str = os.getenv("TELSTRA_CLIENT_ID", "")
-    client_secret: str = os.getenv("TELSTRA_CLIENT_SECRET", "")
+    client_secret: str = field(default=os.getenv("TELSTRA_CLIENT_SECRET", ""), repr=False)
     token_url: str = os.getenv(
         "TELSTRA_TOKEN_URL",
         "https://prod.okapi.ogw.evolve.okapi.telstra.com/og-network-auth-prod"
@@ -70,9 +70,29 @@ class Settings:
     # How many network nudges per simulated minute (protects network signalling).
     nudge_rate_per_min: int = _int("NUDGE_RATE_PER_MIN", 4)
 
+    environment: str = os.getenv("CHECKBACK_ENV", "development").strip().lower()
+    public_demo: bool = os.getenv("CHECKBACK_PUBLIC_DEMO", "0") == "1"
+    operator_token: str = field(default=os.getenv("CHECKBACK_OPERATOR_TOKEN", ""), repr=False)
+    ingest_token: str = field(default=os.getenv("CHECKBACK_INGEST_TOKEN", ""), repr=False)
+    allowed_hosts: str = os.getenv("CHECKBACK_ALLOWED_HOSTS", "localhost,127.0.0.1,test,testserver")
+    max_body_bytes: int = 65536
+    mutation_limit: int = 90
+
+    def validate_deployment(self) -> None:
+        if self.environment not in ("development", "deployment"):
+            raise RuntimeError("CHECKBACK_ENV must be development or deployment")
+        if self.mode not in ("mock", "live"):
+            raise RuntimeError("TELSTRA_MODE must be mock or live")
+        if self.public_demo and self.mode != "mock":
+            raise RuntimeError("Public demonstrations require TELSTRA_MODE=mock")
+        if self.environment == "deployment" and not self.public_demo and len(self.operator_token) < 32:
+            raise RuntimeError("Restricted deployments require an operator token of at least 32 characters")
+        if self.ingest_token and len(self.ingest_token) < 32:
+            raise RuntimeError("Ingestion tokens must contain at least 32 characters")
+
     @property
     def live(self) -> bool:
-        return self.mode == "live" and bool(self.access_token or (self.client_id and self.client_secret))
+        return not self.public_demo and self.mode == "live" and bool(self.access_token or (self.client_id and self.client_secret))
 
 
 settings = Settings()

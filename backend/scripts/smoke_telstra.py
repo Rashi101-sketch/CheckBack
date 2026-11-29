@@ -55,6 +55,14 @@ async def check(args: argparse.Namespace) -> int:
                   "callback_verified": False,
                   "callback_note": "Confirm a Telstra-originated callback separately in the running app."}
         output = json.dumps(report, indent=2)
+        if any(row["status"] == 401 for row in rows):
+            report["authentication_hint"] = (
+                "Gateway authentication rejected. Check the selected portal account, API key, "
+                "API/environment permissions and complete current token. International participants "
+                "should check the official hackathon-account invitation instructions. "
+                "Compare with the same portal-generated request run locally."
+            )
+            output = json.dumps(report, indent=2)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(output + "\n", encoding="utf-8")

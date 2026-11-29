@@ -1,0 +1,20 @@
+services:
+  checkback:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      CHECKBACK_ENV: deployment
+      CHECKBACK_PUBLIC_DEMO: "1"
+      TELSTRA_MODE: mock
+      CHECKBACK_ALLOWED_HOSTS: localhost,127.0.0.1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    pids_limit: 100
+    restart: unless-stopped

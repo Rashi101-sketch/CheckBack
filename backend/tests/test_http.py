@@ -35,3 +35,29 @@ def test_provider_feed_rejects_stale_test_and_reset_clears_cases(monkeypatch):
                 assert not state["cases"] and not state["running"]
 
     asyncio.run(main())
+
+
+def test_judge_proof_point_routes_and_invalid_inputs():
+    async def main():
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                for route in ("/", "/console", "/api/config", "/pitch"):
+                    response = await client.get(route)
+                    assert response.status_code == 200
+                    assert "content-security-policy" in response.headers
+                for path, body in [("/api/sim/speed", {"speed": -1}),
+                                   ("/api/sim/speed", {"speed": 999999}),
+                                   ("/api/sim/jump", {"target": "unknown"}),
+                                   ("/api/sim/jump", {"minutes": -10}),
+                                   ("/api/device-signals", {"msisdn": "invalid"})]:
+                    assert (await client.post(path, json=body)).status_code == 422
+                assert (await client.post("/webhooks/loss-of-connectivity", json=[None, {}])).status_code == 422
+                response = await client.post("/api/sim/rehearse", json={})
+                assert response.status_code == 200
+                metrics = response.json()["metrics"]
+                assert metrics["potentially_affected"] == 26
+                assert metrics["still_open"] == 1 and metrics["people_needed"] == 7
+                assert response.json()["running"] is False
+                assert (await client.post("/api/sim/reset", json={})).status_code == 200
+                assert not (await client.get("/api/state")).json()["cases"]
+    asyncio.run(main())
