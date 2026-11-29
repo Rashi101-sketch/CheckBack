@@ -15,7 +15,7 @@ function FlyToSelected({ target }) {
 }
 
 export default function OutageMap({ state, lookup, selectedId, onSelect }) {
-  const [streetMap, setStreetMap] = useState(navigator.onLine);
+  const [streetMap, setStreetMap] = useState(false);
   useEffect(() => {
     const offline = () => setStreetMap(false);
     window.addEventListener("offline", offline);

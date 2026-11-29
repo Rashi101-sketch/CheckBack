@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
-import TopBar from "./components/TopBar.jsx";
+import TopBar from "./components/WorkspaceBar.jsx";
 import Kpis from "./components/Kpis.jsx";
 import OutageMap from "./components/OutageMap.jsx";
 import Board from "./components/Board.jsx";
 import CaseDetail from "./components/CaseDetail.jsx";
 import BottomTabs from "./components/BottomTabs.jsx";
+import Landing, { Mark } from "./Landing.jsx";
 
 function phaseOf(state) {
   if (!state) return "before";
@@ -15,17 +16,23 @@ function phaseOf(state) {
   return "before";
 }
 
-export default function App() {
+function Console() {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const refreshing = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     try {
       setState(await api.state());
       setError(null);
     } catch (e) {
       setError(e.message);
+    } finally {
+      refreshing.current = false;
     }
   }, []);
 
@@ -37,11 +44,14 @@ export default function App() {
 
   const run = useCallback(
     async (fn) => {
+      setBusy(true);
       try {
         await fn();
         await refresh();
       } catch (e) {
         setError(e.message);
+      } finally {
+        setBusy(false);
       }
     },
     [refresh],
@@ -74,8 +84,9 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar state={state} phase={phase} run={run} />
-      {error && <div className="error-bar">{error}</div>}
+      <TopBar state={state} phase={phase} run={run} busy={busy} />
+      {error && <div className="error-bar" role="alert">{error}</div>}
+      <div className="workspace-intro"><div><span className="eyebrow">RECOVERY OPERATIONS</span><h1>Confirm every alarm. Own every exception.</h1></div><p role="status">{busy ? "Working through the scenario…" : "Synthetic clients · traceable decisions · fresh test evidence"}</p></div>
       <Kpis metrics={state.metrics} phase={phase} />
       <main className="main">
         <section className="panel map-panel">
@@ -106,3 +117,26 @@ export default function App() {
     </div>
   );
 }
+
+function Workspace() {
+  const [config, setConfig] = useState(null);
+  const [error, setError] = useState("");
+  const [key, setKey] = useState("");
+  const [ready, setReady] = useState(false);
+  useEffect(() => { api.config().then(async value => {
+    setConfig(value);
+    if (!value.auth_required) setReady(true);
+    else if (sessionStorage.getItem("checkback.operator")) {
+      try { await api.state(); setReady(true); } catch { sessionStorage.removeItem("checkback.operator"); }
+    }
+  }).catch(e => setError(e.message)); }, []);
+  async function unlock(event) {
+    event.preventDefault(); sessionStorage.setItem("checkback.operator", key);
+    try { await api.state(); setReady(true); setKey(""); setError(""); }
+    catch (e) { sessionStorage.removeItem("checkback.operator"); setError(e.message); }
+  }
+  if (ready) return <><div className="workspace-nav"><a href="/">CheckBack home</a><span>{config.public_demo ? "Public simulation · shared synthetic workspace" : "Hackathon operator workspace · synthetic data"}</span>{config.auth_required && <button onClick={()=>{sessionStorage.removeItem("checkback.operator");setReady(false);}}>Lock workspace</button>}</div><Console/></>;
+  return <main className="access-page"><a className="site-brand" href="/"><Mark/>CheckBack</a><div className="access-card"><span className="eyebrow">OPERATOR WORKSPACE</span><h1>{config ? "Unlock the workspace" : "Connecting to CheckBack"}</h1><p>{config ? "Use the operator access key configured by the deployment owner. This is separate from a Telstra API token." : "The service is preparing the synthetic recovery scenario."}</p>{config?.auth_required && <form onSubmit={unlock}><label htmlFor="operator-key">Operator access key</label><input id="operator-key" type="password" required autoComplete="off" value={key} onChange={e=>setKey(e.target.value)}/><button className="site-button">Unlock workspace</button></form>}{error && <p role="alert" className="access-error">{error}</p>}<a href="/">Back to the project</a></div></main>;
+}
+
+export default function App() { return window.location.pathname === "/console" ? <Workspace/> : <Landing/>; }

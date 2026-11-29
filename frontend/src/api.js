@@ -1,14 +1,21 @@
 async function call(path, body) {
+  const key = sessionStorage.getItem("checkback.operator") || "";
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(key ? { "X-CheckBack-Key": key } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(res.status === 401 ? "Access key required. Unlock the workspace to continue." : (typeof detail.detail === "string" ? detail.detail : `Request failed (${res.status})`));
+  }
   return res.json();
 }
 
 export const api = {
+  config: () => call("/api/config"),
+  rehearse: () => call("/api/sim/rehearse", {}),
   state: () => call("/api/state"),
   play: () => call("/api/sim/play", {}),
   pause: () => call("/api/sim/pause", {}),
