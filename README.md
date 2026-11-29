@@ -1,5 +1,7 @@
 # CheckBack
 
+IoT Fest 2026 - Team Hackathon Project
+
 **Post-outage recovery for personal alarms.** When Telstra's network comes back after an outage, CheckBack finds which alarms didn't come back with it, fixes what it can remotely, and gives the alarm provider a short, ranked list of the people who still need a check, each with an owner.
 
 Built for Telstra IoT Fest 2026 with the four featured APIs: IoT Loss of Connectivity, Network Availability, Location Verification and Location Retrieval.
