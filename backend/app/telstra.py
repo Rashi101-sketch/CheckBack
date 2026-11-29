@@ -39,6 +39,8 @@ class TelstraClient:
 
     # ------------------------------------------------------------- plumbing
     async def _token_value(self) -> str:
+        if self.s.access_token:
+            return self.s.access_token
         if self._token and time.time() < self._token_expiry - 60:
             return self._token
         data = {

@@ -62,6 +62,8 @@ Controls: Play/Pause, Speed, ⏭ Outage start, ⏭ Restore, Autopilot (scripted 
 
 Copy `backend/.env.example` to `backend/.env`, set `TELSTRA_MODE=live`, and fill in your TDev client credentials plus the exact URLs from the sandbox cURL commands. Never commit `.env`.
 
+You can also set `TELSTRA_ACCESS_TOKEN` to a token generated in the sandbox. It takes precedence over OAuth credentials and should contain the raw token value. Replace it locally when it expires. Use the full request URL and parameters copied from the sandbox cURL example to verify the endpoint.
+
 - Every call shows in the console's API log as **live**, **mock**, **live failed - mock used**, or **proposed API (simulated)**.
 - If a live call fails, the mock answer in the documented format keeps the demo running.
 - Sandbox data is canned. CheckBack keeps the sandbox's outage area and places it on the demo clock.

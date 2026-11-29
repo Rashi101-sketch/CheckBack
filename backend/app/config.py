@@ -1,11 +1,11 @@
 """Settings, read from environment variables (and an optional backend/.env file).
 
-Secrets (the Telstra client id and secret) only ever live here, on the server.
+Telstra credentials and generated access tokens remain on the server.
 """
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -43,6 +43,7 @@ class Settings:
     # "live" calls the Telstra TDev sandbox and falls back to mock if a call fails.
     mode: str = os.getenv("TELSTRA_MODE", "mock").strip().lower()
 
+    access_token: str = field(default=os.getenv("TELSTRA_ACCESS_TOKEN", "").strip(), repr=False)
     client_id: str = os.getenv("TELSTRA_CLIENT_ID", "")
     client_secret: str = os.getenv("TELSTRA_CLIENT_SECRET", "")
     token_url: str = os.getenv(
@@ -73,7 +74,7 @@ class Settings:
 
     @property
     def live(self) -> bool:
-        return self.mode == "live" and bool(self.client_id and self.client_secret)
+        return self.mode == "live" and bool(self.access_token or (self.client_id and self.client_secret))
 
 
 settings = Settings()

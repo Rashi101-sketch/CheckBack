@@ -42,6 +42,8 @@ The rehearsal uses its own temporary database, performs two full runs, checks sp
 
 Copy backend/.env.example to backend/.env. Fill in credentials and exact endpoints from TDev. Keep the file local. From backend, run the smallest check first.
 
+For a token generated in the portal, set TELSTRA_ACCESS_TOKEN to the raw token in backend/.env. This supports calls without a client ID and secret. A configured token takes precedence over OAuth credentials and must be replaced locally when it expires. Copy the full request URL, parameters and any scenario headers from the portal's cURL example before testing the connection.
+
 ```powershell
 $env:TELSTRA_MODE = 'live'
 .\.venv\Scripts\python.exe scripts\smoke_telstra.py --api network

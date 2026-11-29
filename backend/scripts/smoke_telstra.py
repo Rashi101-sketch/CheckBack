@@ -20,9 +20,9 @@ async def check(args: argparse.Namespace) -> int:
     missing = []
     if settings.mode != "live":
         missing.append("TELSTRA_MODE=live")
-    if not settings.client_id:
+    if not settings.access_token and not settings.client_id:
         missing.append("TELSTRA_CLIENT_ID")
-    if not settings.client_secret:
+    if not settings.access_token and not settings.client_secret:
         missing.append("TELSTRA_CLIENT_SECRET")
     if args.api == "all":
         if not settings.lv_url:
