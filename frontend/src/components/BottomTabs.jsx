@@ -89,7 +89,7 @@ export default function BottomTabs({ state, lookup, onSelect }) {
   let apiRows = state.api_log;
   if (hidePolls) {
     // Routine polls with nothing to report are hidden to keep the log readable.
-    apiRows = apiRows.filter((r) => !(r.api === "Network Availability" && /current 0, past 0, next 24h 0/.test(r.summary)));
+    apiRows = apiRows.filter((r) => !(r.api === "Network Availability" && /current 0, past 0, (near future|next 24h) 0/.test(r.summary)));
   }
   return (
     <section className="panel tabs">

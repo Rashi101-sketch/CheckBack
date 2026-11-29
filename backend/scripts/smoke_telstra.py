@@ -24,13 +24,10 @@ async def check(args: argparse.Namespace) -> int:
         missing.append("TELSTRA_CLIENT_ID")
     if not settings.access_token and not settings.client_secret:
         missing.append("TELSTRA_CLIENT_SECRET")
-    if args.api == "all":
-        if not settings.lv_url:
-            missing.append("LV_URL")
-        if not settings.lr_url:
-            missing.append("LR_URL")
+    if args.api in ("all", "location"):
         if not args.msisdn:
             missing.append("--msisdn (an authorised sandbox number)")
+    if args.api == "all":
         if not args.callback or not args.callback.startswith("https://"):
             missing.append("--callback (your public HTTPS webhook URL)")
     if missing:
@@ -42,9 +39,11 @@ async def check(args: argparse.Namespace) -> int:
     simulator = Simulator(SimClock(SCENARIO_START), truth, devices)
     client = TelstraClient(settings, store, simulator)
     try:
-        await client.network_status(args.suburb, args.state, args.postcode, demo_timeline=False)
+        if args.api in ("all", "network"):
+            await client.network_status(args.suburb, args.state, args.postcode, demo_timeline=False)
         if args.api == "all":
             await client.loc_subscribe([args.msisdn], args.callback)
+        if args.api in ("all", "location"):
             await client.location_verify(args.msisdn, -37.815, 144.965, 1500)
             await client.location_retrieve(args.msisdn)
         rows = store.q("SELECT api, status, mode, correlation_id, summary FROM api_log ORDER BY id")
@@ -52,6 +51,7 @@ async def check(args: argparse.Namespace) -> int:
         success = success and not any("errors" in row["summary"] for row in rows)
         report = {"verified": success, "calls": rows,
                   "network_response": client.responses.get("Network Availability"),
+                  "responses": client.responses,
                   "callback_verified": False,
                   "callback_note": "Confirm a Telstra-originated callback separately in the running app."}
         output = json.dumps(report, indent=2)
@@ -67,7 +67,7 @@ async def check(args: argparse.Namespace) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--api", choices=("network", "all"), default="network")
+    parser.add_argument("--api", choices=("network", "location", "all"), default="network")
     parser.add_argument("--suburb", default="Footscray")
     parser.add_argument("--state", default="VIC")
     parser.add_argument("--postcode", default="3011")

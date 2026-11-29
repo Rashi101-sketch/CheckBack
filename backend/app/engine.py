@@ -218,7 +218,7 @@ class Engine:
         if not force and last and now - last < AREA_CHECK_COOLDOWN:
             return
         self.area_checked[postcode] = now
-        resp = await self.telstra.network_status(suburb, state, postcode)
+        resp = await self.telstra.network_status(suburb, state, postcode, demo_timeline=True)
         for bucket, state_now in (("current", "current"), ("past", "ended"),
                                   ("near_future", "upcoming"), ("far_future", "upcoming")):
             for item in resp.get(bucket) or []:

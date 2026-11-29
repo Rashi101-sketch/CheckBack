@@ -98,7 +98,7 @@ export default function App() {
       </main>
       <BottomTabs state={state} lookup={lookup} onSelect={setSelectedId} />
       <footer className="footnote">
-        {state.mode === "live" ? "Sandbox requests enabled. Check each call in the Telstra API log for live or fallback results. "
+        {state.mode === "live" ? "Sandbox requests enabled. The recovery timeline and outage states are simulated; inspect each API log row for request results. "
           : "Telstra responses use local fixtures. "}
         Clients, alarms, timing, the provider's test feed and family/operator replies are simulated.
         The reconnect nudge is an API we propose to Telstra. Restart steps are examples a provider would replace.

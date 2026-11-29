@@ -80,6 +80,7 @@ class TelstraClient:
         summarise: Callable[[dict], str],
         params: dict | None = None,
         body: dict | None = None,
+        allow_partial: bool = False,
     ) -> dict:
         correlation_id = str(uuid.uuid4())
         started = time.perf_counter()
@@ -87,8 +88,11 @@ class TelstraClient:
         if self.s.live and url:
             try:
                 token = await self._token_value()
+                headers = self._headers(correlation_id, token)
+                if api.startswith("Location "):
+                    headers["x-correlator"] = headers.pop("Correlation-Id")
                 r = await self._http.request(method, url, params=params, json=body,
-                                             headers=self._headers(correlation_id, token))
+                                             headers=headers)
                 status = r.status_code
                 result = r.json()
                 if not isinstance(result, dict):
@@ -96,9 +100,14 @@ class TelstraClient:
                 self.responses[api] = result
                 if status >= 300:
                     raise RuntimeError(f"HTTP {status}")
-                if result.get("errors"):
+                body_status = result.get("status")
+                if isinstance(body_status, int) and body_status >= 400:
+                    raise RuntimeError("API returned an error status in its body")
+                partial = (allow_partial and status == 207
+                           and isinstance(result.get("subscriptions"), list))
+                if result.get("errors") and not partial:
                     raise RuntimeError("API returned validation errors")
-                mode = "live"
+                mode = "live partial" if partial else "live"
             except Exception as exc:  # noqa: BLE001 - any failure falls back to mock
                 result = mock()
                 mode = f"live failed ({type(exc).__name__}) - mock used"
@@ -126,14 +135,14 @@ class TelstraClient:
 
     # ----------------------------------------------------------------- APIs
     async def network_status(self, suburb: str, state: str, postcode: str,
-                             demo_timeline: bool = True) -> dict:
+                             demo_timeline: bool = False) -> dict:
         params = {"suburb": suburb, "state": state, "postcode": postcode}
         query = urlencode(params, quote_via=quote, safe="")
         path = f"{self.s.na_path}?{query}"
 
         def summarise(r: dict) -> str:
             return (f"{suburb} {postcode}: current {len(r.get('current') or [])}, "
-                    f"past {len(r.get('past') or [])}, next 24h {len(r.get('near_future') or [])}")
+                    f"past {len(r.get('past') or [])}, near future {len(r.get('near_future') or [])}")
 
         result = await self._call(
             "Network Availability", "GET", self.s.api_base.rstrip("/") + path, path,
@@ -141,8 +150,14 @@ class TelstraClient:
             summarise=summarise,
         )
         if self.s.live and demo_timeline:
-            # Sandbox data is canned: keep its outage area, re-base times onto the demo clock.
+            # This replaces buckets/timing with local scenario data, not just timestamps.
             result = self.sim.rebase_network_status(result, suburb, state, postcode)
+            row = self.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
+            if row and row["mode"] == "live":
+                self.store.update("api_log", "id", row["id"], {
+                    "mode": "live + simulated timeline",
+                    "summary": summarise(result) + "; outage states and times are simulated",
+                })
         return result
 
     async def loc_subscribe(self, msisdns: list[str], callback: str) -> dict:
@@ -159,6 +174,7 @@ class TelstraClient:
         return await self._call(
             "Loss of Connectivity", "POST", self.s.api_base + self.s.loc_path, self.s.loc_path,
             mock=lambda: self.sim.loc_subscribe(msisdns, callback), summarise=summarise, body=body,
+            allow_partial=True,
         )
 
     async def location_verify(self, msisdn: str, lat: float, lon: float, radius_m: float,
@@ -176,7 +192,9 @@ class TelstraClient:
             return f"{phone[:6]}… in {int(radius_m)} m circle: {r.get('verificationResult')}{rate}"
 
         return await self._call(
-            "Location Verification", "POST", self.s.lv_url, "/location-verification/verify",
+            "Location Verification", "POST",
+            self.s.lv_url or self.s.api_base.rstrip("/") + "/location-verification/verify",
+            "/location-verification/verify",
             mock=lambda: self.sim.location_verify(phone, lat, lon, radius_m),
             summarise=summarise, body=body,
         )
@@ -192,6 +210,8 @@ class TelstraClient:
             return f"{phone[:6]}…: {area.get('areaType', 'no area')}"
 
         return await self._call(
-            "Location Retrieval", "POST", self.s.lr_url, "/location-retrieval/retrieve",
+            "Location Retrieval", "POST",
+            self.s.lr_url or self.s.api_base.rstrip("/") + "/location-retrieval/retrieve",
+            "/location-retrieval/retrieve",
             mock=lambda: self.sim.location_retrieve(phone), summarise=summarise, body=body,
         )

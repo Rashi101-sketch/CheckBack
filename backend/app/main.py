@@ -56,8 +56,12 @@ class World:
 
         callback = settings.public_webhook_url or f"http://127.0.0.1:{settings.port}{WEBHOOK_PATH}"
         msisdns = [d["sandbox_msisdn"] for d in devices if d["carrier"] == "Telstra"]
-        await self.telstra.loc_subscribe(msisdns, callback)
-        self.engine.log("setup", f"Subscribed {len(msisdns)} alarm SIMs to Telstra Loss of Connectivity events "
+        subscriptions = await self.telstra.loc_subscribe(msisdns, callback)
+        created = len(subscriptions.get("subscriptions") or [])
+        failed = len(subscriptions.get("errors") or [])
+        subscription_log = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
+        self.engine.log("setup", f"Subscription result: {created} alarm SIMs accepted, {failed} errors "
+                                 f"[{subscription_log.get('mode', 'unknown')}]. "
                                  f"(callback {WEBHOOK_PATH}). {len(devices) - len(msisdns)} alarm uses another "
                                  f"network and is outside Telstra's view.")
         await self.engine.tick()

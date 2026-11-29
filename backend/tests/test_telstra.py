@@ -8,6 +8,77 @@ from app.config import settings
 from app.main import World
 
 
+@pytest.mark.parametrize("api,status,response,expected_mode", [
+    ("verify", 200, {"verificationResult": "PARTIAL", "matchRate": 74}, "live"),
+    ("retrieve", 200, {"area": {"areaType": "POLYGON", "boundary": []}}, "live"),
+    ("verify", 200, {"status": 422, "code": "LOCATION_VERIFICATION.UNABLE_TO_LOCATE"},
+     "live failed (RuntimeError) - mock used"),
+    ("subscribe", 207, {"status": 207, "subscriptions": [{"msisdn": "61412345678"}],
+                        "errors": [{"status": 403, "msisdn": "61400000403"}]}, "live partial"),
+    ("subscribe", 207, {"status": 207, "subscriptions": [],
+                        "errors": [{"status": 409, "msisdn": "61400000409"}]}, "live partial"),
+])
+def test_observed_portal_contracts(api, status, response, expected_mode):
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        client = world.telstra
+        client.s = replace(settings, mode="live", access_token="test-token", lv_url="", lr_url="")
+        await client._http.aclose()
+
+        def respond(request):
+            if api in ("verify", "retrieve"):
+                assert request.headers["x-correlator"]
+                assert "Correlation-Id" not in request.headers
+                suffix = "/location-verification/verify" if api == "verify" else "/location-retrieval/retrieve"
+                assert str(request.url) == client.s.api_base + suffix
+            return httpx.Response(status, json=response)
+
+        client._http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        try:
+            if api == "verify":
+                result = await client.location_verify("61412345678", -37.8136, 144.9631, 2000)
+            elif api == "retrieve":
+                result = await client.location_retrieve("61412345678")
+            else:
+                result = await client.loc_subscribe(["61412345678"], "https://example.com/notifications")
+            row = world.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
+            assert row["mode"] == expected_mode
+            assert "test-token" not in str(row)
+            if expected_mode in ("live", "live partial"):
+                assert result == response
+        finally:
+            await world.close()
+    asyncio.run(main())
+
+
+def test_html_response_is_a_failure_and_demo_mapping_is_explicit():
+    async def main():
+        world = World(direct_webhook=True)
+        await world.build()
+        client = world.telstra
+        client.s = replace(settings, mode="live", access_token="test-token")
+        await client._http.aclose()
+        response = {"status": 200, "current": [], "past": [], "near_future": [], "far_future": []}
+        client._http = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=response)))
+        try:
+            assert await client.network_status("Footscray", "VIC", "3011") == response
+            await client.network_status("Footscray", "VIC", "3011", demo_timeline=True)
+            row = world.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
+            assert row["mode"] == "live + simulated timeline"
+            assert client.responses["Network Availability"] == response
+            await client._http.aclose()
+            client._http = httpx.AsyncClient(transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, text="<!doctype html><title>Telstra Dev</title>")))
+            await client.location_retrieve("61412345678")
+            row = world.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
+            assert row["mode"].startswith("live failed")
+        finally:
+            await world.close()
+    asyncio.run(main())
+
+
 @pytest.mark.parametrize("status, expected_mode", [
     (200, "live"), (503, "live failed (RuntimeError) - mock used"),
 ])
