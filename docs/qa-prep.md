@@ -26,13 +26,19 @@ Location Verification returns only in, out or partly in, never a position. Locat
 They show as "not visible to Telstra" and wait for their daily test. That's honest, and it's the commercial point: on Telstra, recovery is proven in minutes.
 
 **8. (IoT business) Who pays, and how much?**
-The alarm provider, per device per month. Our hypothesis is well under A$1, to be validated in the pilot, against hours of staff calls after every outage. Telstra earns API calls on every outage, plus SIM migration. ⟨team: add provider figures if you get them⟩
+The alarm provider, as an add-on on its Telstra IoT SIMs. Our estimate is A$0.50 to A$1.00 per alarm per month: 1 to 3% of what clients pay for monitoring (public prices run about A$31 to A$68 a month). Against that, calling 2,000 clients after one regional outage is about 200 staff-hours (about 6 minutes each, at A$48 to A$80 an hour fully loaded). Telstra earns the add-on, API usage on every outage, and SIMs won from other networks. All of these are labelled estimates; the pilot measures the real numbers. Sources: `docs/commercial-model.md`.
+
+**8b. Has anyone built this already?**
+Each piece exists somewhere: a UK security-alarm platform holds back "poll fail" alerts during outages, alarm platforms flag a missed heartbeat one device at a time, and SIM platforms send outage alerts. We found nothing that joins all three: Telstra's signals to work out who was affected, proof that each alarm works (a fresh test that reached a person, not just a reconnection), and a named person for every case left. So we say "we found nothing that does this", not "first in the world". Details: `docs/commercial-model.md`.
+
+**8c. Is this a demo with hard-coded values, or an application?**
+An application. The engine makes every decision from its inputs: Telstra's answers, loss events and the provider's test signals. The demo story is one way to run it (a synthetic fleet, with a simulator playing the alarms and people, labelled on screen). Operations mode is the other: `.\start.ps1 -Fleet my-fleet.csv` loads a provider's own fleet, runs in real time, polls Telstra for every postcode, takes Telstra's loss-event webhook and the provider's test feed, and simulates nothing. *Show:* `examples/fleet-example.csv` and the console's "Operations mode" bar.
 
 **9. How would a provider adopt it?**
 Shadow pilot: CheckBack reads their test feed (a CSV or API export from their monitoring platform) and Telstra's signals, and suggests actions; their staff still decide. After each outage their manager gets `/report`.
 
 **10. What does the AI do? Is it safe?**
-The Copilot explains cases, answers "who's still unprotected and why", and drafts texts, call scripts and handovers. Its tools only read data or write drafts; people approve every action, and every tool call is shown. It runs Claude Opus 5.5 with a key, and rules without one (the same tools), so the stage demo can't depend on venue internet. *Show:* Ask the Copilot → "Why is Ken on the list?".
+The Copilot explains cases, answers "who's still unprotected and why", and drafts texts, call scripts and handovers. Its tools only read data or write drafts; people approve every action, and every tool call is shown. It runs Google Gemini with a key (it moves to another Gemini model if one is busy), and rules without one (the same tools), so the stage demo can't depend on venue internet. *Show:* Ask the Copilot → "Why is Ken on the list?".
 
 **11. (Cisco) Where does Control Center fit?**
 The reconnect nudge: Control Center's Cancel Location, exposed as a paced, rate-limited API, makes a stuck SIM re-register without a truck roll.
@@ -45,10 +51,10 @@ A connector to the provider's test feed; a real SMS gateway; operator sign-in an
 
 ## Finale checklist (3 December, Melbourne)
 
-- [ ] Presenter in Melbourne confirmed (the Australia-based teammate); who says which part (see `video-script.md` for a split).
+- [x] Presenter in Melbourne: **Rashi Verma**. Who says which part in the video: see `video-script.md` for a split.
 - [ ] Laptop + charger + HDMI and USB-C adapters; browser zoom tested on the venue screen.
-- [ ] Two phones charged; one can be a hotspot. Run `.\start-demo.ps1 -Phones` on the hotspot if the venue Wi-Fi blocks devices from seeing each other.
-- [ ] Offline fallback ready: `.\start-demo.ps1` without internet (recorded answers, same story).
+- [ ] Two phones charged; one can be a hotspot. Run `.\start.ps1 -Phones` on the hotspot if the venue Wi-Fi blocks devices from seeing each other.
+- [ ] Offline fallback ready: `.\start.ps1` without internet (recorded answers, same story).
 - [ ] Backup: the demo video on the laptop **and** a USB stick; the hosted link opened once to wake it.
 - [ ] Tabs ready: `/pitch` (deck), `/story`, `/console`. `?step=` links for any moment.
 - [ ] Rehearsed twice end to end within 7 minutes, including the phone moment and the "Simulate it" fallback.

@@ -63,6 +63,9 @@ class Settings:
     lv_url: str = os.getenv("LV_URL", "")
     lr_url: str = os.getenv("LR_URL", "")
 
+    # Operations mode: the provider's own fleet (CSV, see app/fleet.py). Empty = the demo story.
+    fleet_csv: str = os.getenv("CHECKBACK_FLEET", "").strip()
+
     # Public HTTPS URL that Telstra posts loss events to (e.g. a Cloudflare quick tunnel).
     public_webhook_url: str = os.getenv("PUBLIC_WEBHOOK_URL", "")
 
@@ -97,6 +100,10 @@ class Settings:
             raise RuntimeError("Restricted deployments require an operator token of at least 32 characters")
         if self.ingest_token and len(self.ingest_token) < 32:
             raise RuntimeError("Ingestion tokens must contain at least 32 characters")
+
+    @property
+    def operations(self) -> bool:
+        return bool(self.fleet_csv) and not self.public_demo
 
     @property
     def live(self) -> bool:

@@ -178,7 +178,7 @@ app/
   engine.py        recovery engine (kept), plain-language labels
   realtime.py      WebSocket hub (NEW)
   twin.py          pendant + family endpoints (NEW)
-  copilot.py       Copilot tools, Claude call, rule fallback (Day 6)
+  copilot.py       Copilot tools, Gemini call, rule fallback (Day 6)
   store.py, geo.py, security.py
   fixtures/sandbox.json
 ```

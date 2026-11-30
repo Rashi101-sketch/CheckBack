@@ -19,5 +19,5 @@ services:
         value: mock       # replays the recorded Telstra sandbox answers
       - key: CHECKBACK_DB
         value: /tmp/checkback-demo.db
-      - key: ANTHROPIC_API_KEY
-        sync: false       # optional: paste it in the Render dashboard to switch the Copilot to Claude
+      - key: GEMINI_API_KEY
+        sync: false       # optional: paste it in the Render dashboard to switch the Copilot to Gemini

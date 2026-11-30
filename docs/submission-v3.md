@@ -38,7 +38,7 @@ Everything to paste into the D1850 card and to put in the Drive folder. Replaces
 
 ## Field: technology used (if asked)
 
-> Python + FastAPI backend (recovery engine, Telstra API adapters with OAuth client credentials, recorded-answer replay for offline use, WebSocket live updates), React + TypeScript + Tailwind frontend with Leaflet maps, phone pages that turn real phones into the pendant and the family contact, and a Recovery Copilot (Claude Opus 5.5 with read-only tools, rule-based offline). 49 automated tests; all four Telstra APIs verified live from the server on 30 Nov 2026.
+> Python + FastAPI backend (recovery engine, Telstra API adapters with OAuth client credentials, recorded-answer replay for offline use, WebSocket live updates), React + TypeScript + Tailwind frontend with Leaflet maps, phone pages that turn real phones into the pendant and the family contact, and a Recovery Copilot (Google Gemini with read-only tools, rule-based offline), and an operations mode that runs a provider's own fleet from a CSV on real signals. 52 automated tests; all four Telstra APIs verified live from the server on 30 Nov 2026.
 
 ## Use case, outcomes and impact (also in the brief PDF)
 

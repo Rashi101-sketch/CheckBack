@@ -1,4 +1,7 @@
-"""FastAPI app: webhook endpoint, provider feed, simulation controls, staff actions, console state."""
+"""FastAPI app: Telstra webhook, provider feed, staff actions, console state, and the demo's simulation controls.
+
+Two ways to run: the demo story (a synthetic fleet and a simulator play the alarms and people), or
+operations mode (CHECKBACK_FLEET=<csv>): a provider's own fleet on real signals, nothing simulated."""
 from __future__ import annotations
 
 import asyncio
@@ -7,6 +10,7 @@ import logging
 import socket
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -17,8 +21,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .catalog import DEVICE_MODELS
-from .config import BASE_DIR, settings
+from .config import BASE_DIR, MELBOURNE, settings
 from .engine import Engine, iso
+from .fleet import load_fleet
+from .ops import LiveField
 from .realtime import hub
 from .replay import replay
 from .scenario import AREA, build_fleet, chapters, demo_start, outage_from_record
@@ -34,7 +40,7 @@ PLACEHOLDER_CALLBACK = "https://example.com/notifications"  # the sandbox's own 
 
 
 class World:
-    """Everything for one demo run. Rebuilt on reset."""
+    """Everything for one run: the demo story, or a provider's own fleet (operations mode)."""
 
     def __init__(self, direct_webhook: bool = False) -> None:
         self.store = Store(settings.db_path)
@@ -43,6 +49,8 @@ class World:
         self.http = httpx.AsyncClient(timeout=10.0)
         # Phones playing a pendant or a family contact. Kept across rebuilds (reset, chapter jumps).
         self.claims: dict[str, set[str]] = {"pendant": set(), "family": set()}
+        self.operations = False
+        self.fleet_name = ""
         self.clock: SimClock
         self.sim: Simulator
         self.telstra: TelstraClient
@@ -50,6 +58,10 @@ class World:
 
     async def build(self, speed: float = 120.0) -> None:
         self.store.reset()
+        self.operations, self.fleet_name = False, ""
+        if settings.operations:
+            await self._build_operations()
+            return
         # 1. The outage this demo is built on: Telstra's own record for Footscray (live or recorded).
         self.telstra = TelstraClient(settings, self.store)
         record, source = await self.telstra.outage_record(AREA["suburb"], AREA["state"], AREA["postcode"])
@@ -77,11 +89,44 @@ class World:
                                   f"{self.outage['technology']}, {self.outage['start']:%H:%M} to "
                                   f"{self.outage['end']:%H:%M}.")
 
+        await self._subscribe_loss_events(devices)
+        await self.engine.tick()
+
+    async def _build_operations(self) -> None:
+        """A provider's own fleet on real signals (see app/ops.py): real time, nothing simulated."""
+        path = Path(settings.fleet_csv)
+        clients, devices = load_fleet(path.read_text(encoding="utf-8"))
+        self.operations, self.fleet_name = True, path.name
+        for c in clients:
+            self.store.insert("clients", c)
+        for d in devices:
+            self.store.insert("devices", d)
+        areas: dict[tuple[str, str], int] = {}
+        for c in clients:
+            areas[(c["suburb"], c["postcode"])] = areas.get((c["suburb"], c["postcode"]), 0) + 1
+        suburb, postcode = max(areas, key=lambda k: areas[k])
+        self.clock = SimClock(datetime.now(MELBOURNE), speed=1.0)
+        self.clock.play()
+        self.sim = LiveField(self.clock, {"suburb": suburb, "postcode": postcode})
+        self.telstra = TelstraClient(settings, self.store, self.sim)
+        self.engine = Engine(self.store, self.clock, self.sim, self.telstra, settings)
+        self.sim.engine = self.engine
+        self.outage, self.chapters = self.sim.outage, []
+        self.engine.log("setup", f"Operations mode: {len(devices)} alarms for {len(clients)} clients loaded from "
+                                 f"{path.name}, in {len(areas)} postcode areas. Real time; nothing is simulated. "
+                                 f"Test signals come from the provider's feed (/api/device-signals).")
+        await self._subscribe_loss_events(devices)
+        await self.engine.tick()
+
+    async def _subscribe_loss_events(self, devices: list[dict]) -> None:
         # Telstra only accepts an https callback. Without a public one (a laptop demo), use the sandbox's
         # own documented placeholder: the sandbox never posts events anyway, and we say so in the log.
         public = settings.public_webhook_url.startswith("https://")
         callback = settings.public_webhook_url if public else PLACEHOLDER_CALLBACK
         msisdns = [d["sandbox_msisdn"] for d in devices if d["carrier"] == "Telstra"]
+        if not msisdns:
+            self.engine.log("setup", "No alarms on the Telstra network: nothing to subscribe for loss events.")
+            return
         subscriptions = await self.telstra.loc_subscribe(msisdns, callback)
         created = len(subscriptions.get("subscriptions") or [])
         failed = len(subscriptions.get("errors") or [])
@@ -91,7 +136,6 @@ class World:
                                  f"{'' if public else ' (placeholder callback: no public HTTPS address yet)'}. "
                                  f"{len(devices) - len(msisdns)} alarms use another network and are outside "
                                  f"Telstra's view.")
-        await self.engine.tick()
 
     async def fast_forward(self, until, step_seconds: int = 30) -> None:
         """Run the simulation quickly up to a moment (rehearsals, judge-mode chapters)."""
@@ -108,7 +152,8 @@ class World:
     def snapshot(self) -> dict:
         snap = self.engine.snapshot()
         snap["chapters"] = [{**c, "at": iso(c["at"])} for c in self.chapters]
-        snap["config"] = {"public_demo": settings.public_demo, "live_capable": settings.live}
+        snap["config"] = {"public_demo": settings.public_demo, "live_capable": settings.live,
+                          "operations": self.operations, "fleet_file": self.fleet_name}
         return snap
 
     def view(self, view: str, ident: str) -> dict:
@@ -254,6 +299,11 @@ async def live_updates(ws: WebSocket) -> None:
         hub.disconnect(ws)
 
 
+def _demo_only() -> None:
+    if world.operations:
+        raise HTTPException(409, "Operations mode runs on real signals: the demo controls are switched off.")
+
+
 class Chapter(Input):
     id: Literal["before", "outage", "ken", "restore", "recovery", "proof"]
 
@@ -261,6 +311,7 @@ class Chapter(Input):
 @app.post("/api/sim/chapter")
 async def go_to_chapter(body: Chapter) -> dict:
     """Judge mode: put the demo at a story moment. Going back rebuilds the world and replays to it."""
+    _demo_only()
     async with world.lock:
         target = next(c["at"] for c in world.chapters if c["id"] == body.id)
         if target < world.clock.now():
@@ -281,7 +332,7 @@ class CopilotQuestion(Input):
 @app.get("/api/copilot")
 async def copilot_info() -> dict:
     from . import copilot
-    return {"claude": copilot.claude_available(), "model": copilot.MODEL, "suggestions": copilot.SUGGESTIONS}
+    return {"ai": copilot.ai_available(), "model": copilot.model_name(), "suggestions": copilot.SUGGESTIONS}
 
 
 @app.post("/api/copilot")
@@ -366,24 +417,28 @@ class Toggle(Input):
 
 @app.post("/api/sim/play")
 async def play() -> dict:
+    _demo_only()
     world.clock.play()
     return {"running": True}
 
 
 @app.post("/api/sim/pause")
 async def pause() -> dict:
+    _demo_only()
     world.clock.pause()
     return {"running": False}
 
 
 @app.post("/api/sim/speed")
 async def speed(body: Speed) -> dict:
+    _demo_only()
     world.clock.set_speed(body.speed)
     return {"speed": world.clock.speed}
 
 
 @app.post("/api/sim/jump")
 async def jump(body: Jump) -> dict:
+    _demo_only()
     async with world.lock:
         if body.target == "outage_start":
             world.clock.jump_to(world.outage["start"] - timedelta(minutes=1))
@@ -396,12 +451,14 @@ async def jump(body: Jump) -> dict:
 
 @app.post("/api/sim/autopilot")
 async def autopilot(body: Toggle) -> dict:
+    _demo_only()
     world.sim.autopilot = body.on
     return {"autopilot": body.on}
 
 
 @app.post("/api/sim/reset")
 async def reset() -> dict:
+    _demo_only()
     async with world.lock:
         speed_now = world.clock.speed
         await world.telstra.aclose()
@@ -411,7 +468,8 @@ async def reset() -> dict:
 
 @app.get("/api/health")
 async def health() -> dict:
-    return {"ok": hasattr(world, "engine"), "mode": "mock" if settings.public_demo else settings.mode, "version": "1.0"}
+    return {"ok": hasattr(world, "engine"), "mode": "mock" if settings.public_demo else settings.mode,
+            "operations": world.operations, "version": "1.0"}
 
 
 @app.get("/api/config")
@@ -421,7 +479,7 @@ async def public_config(request: Request) -> dict:
     if host in ("localhost", "127.0.0.1", "::1") and (ip := lan_ip()):
         base = f"{request.url.scheme}://{ip}:{request.url.port or 80}"
     return {"public_demo": settings.public_demo, "auth_required": bool(settings.operator_token) and not settings.public_demo,
-            "synthetic_data": True, "version": "3.0", "phone_base": settings.public_url or base,
+            "synthetic_data": not world.operations, "version": "3.0", "phone_base": settings.public_url or base,
             "phones_on_lan": host in ("localhost", "127.0.0.1", "::1")}
 
 
@@ -443,6 +501,8 @@ def _known_device(device_id: str) -> None:
 @app.post("/api/twin/{device_id}/claim")
 async def twin_claim(device_id: str, body: Claim) -> dict:
     """A phone takes over (or releases) a pendant or a family contact, so autopilot leaves it alone."""
+    if world.operations:  # real people: nothing is being played, so there's nothing to take over
+        return {"ok": True, "pendant": [], "family": []}
     async with world.lock:
         _known_device(device_id)
         group = world.claims[body.role]
@@ -456,7 +516,7 @@ async def twin_claim(device_id: str, body: Claim) -> dict:
 
 @app.get("/api/twin/{device_id}")
 async def twin_status(device_id: str) -> dict:
-    """Small status for hardware twins (an ESP32 pendant polls this; the full snapshot is too big)."""
+    """Small status for a pendant twin (a device can poll this; the full snapshot is too big)."""
     async with world.lock:
         _known_device(device_id)
         twin = world.sim.twin_state(device_id)
@@ -467,6 +527,7 @@ async def twin_status(device_id: str) -> dict:
 
 @app.post("/api/twin/{device_id}/restart")
 async def twin_restart(device_id: str) -> dict:
+    _demo_only()
     async with world.lock:
         _known_device(device_id)
         await world.sim.twin_restart(device_id)
@@ -478,6 +539,7 @@ async def twin_restart(device_id: str) -> dict:
 
 @app.post("/api/twin/{device_id}/test")
 async def twin_test(device_id: str) -> dict:
+    _demo_only()
     async with world.lock:
         _known_device(device_id)
         if not world.sim.truth[device_id]["online"]:
@@ -499,6 +561,7 @@ async def twin_family_reply(device_id: str, body: FamilyReply) -> dict:
 @app.post("/api/twin/{device_id}/autocomplete")
 async def twin_autocomplete(device_id: str) -> dict:
     """Judge mode without phones: approve the drafted text and let the simulation play the people."""
+    _demo_only()
     async with world.lock:
         _known_device(device_id)
         world.claims["pendant"].discard(device_id)
@@ -524,6 +587,7 @@ async def approve_text(case_id: int) -> dict:
 @app.post("/api/sim/rehearse")
 async def rehearse_demo() -> dict:
     """Bounded, deterministic end-to-end proof point for judges."""
+    _demo_only()
     if settings.live:
         raise HTTPException(409, "Deterministic rehearsal requires TELSTRA_MODE=mock")
     async with world.lock:
@@ -541,11 +605,6 @@ if FRONTEND_DIST.exists():
     @app.get("/favicon.svg", include_in_schema=False)
     async def favicon() -> FileResponse:
         return FileResponse(FRONTEND_DIST / "favicon.svg", media_type="image/svg+xml")
-
-    @app.get("/legacy", include_in_schema=False)
-    async def legacy() -> FileResponse:
-        """The first prototype's console, kept for comparison."""
-        return FileResponse(FRONTEND_DIST / "legacy.html")
 
     @app.get("/", include_in_schema=False)
     @app.get("/console", include_in_schema=False)

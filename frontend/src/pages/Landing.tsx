@@ -306,7 +306,7 @@ export default function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 border-t border-slate-200 pt-6 text-[13px] text-slate-500 dark:border-white/10 dark:text-slate-400">
           <Brand sub={false} />
           <span>Clients, alarms and recovery actions are simulated; Telstra answers are real sandbox responses, live or recorded.</span>
-          <span className="ml-auto flex gap-4"><Link to="/console" className="hover:underline">Console</Link><Link to="/report" className="hover:underline">Report</Link><a href="/legacy" className="hover:underline">First prototype</a></span>
+          <span className="ml-auto flex gap-4"><Link to="/console" className="hover:underline">Console</Link><Link to="/report" className="hover:underline">Report</Link></span>
         </div>
       </footer>
     </div>

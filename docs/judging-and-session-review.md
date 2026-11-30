@@ -38,6 +38,6 @@ Presentation inference: balance the network design and failure behaviour, operat
 | Demo video or live demonstration | Working console; bounded proof-point control; two-minute and seven-minute scripts. No video recording is claimed. |
 | Architecture diagram with components and flows | `architecture.pdf`, `architecture.png`, `docs/architecture.md` |
 | API/signal behaviour description | `apis-and-signals.pdf`, API audit, source adapters and tests |
-| Real-world use case, outcomes and impact | `use-case-and-impact.pdf`, commercial assumptions, simulated rehearsal results |
+| Real-world use case, outcomes and impact | `checkback-v3-brief.pdf`, `commercial-model.md`, `proof` page |
 
 Submitting the package does not confirm attendance. A team member must separately confirm finale availability and complete the Brightidea Development fields. This build does not submit an external form.

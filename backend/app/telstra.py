@@ -201,7 +201,8 @@ class TelstraClient:
         last = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
         if demo_timeline and last.get("mode") == "live":  # only the demo loop's polls use the cache
             self._na_cache[key] = (time.monotonic(), result)
-        if self.s.live and demo_timeline and self.sim and postcode == self.sim.outage["postcode"]:
+        if (self.s.live and demo_timeline and self.sim and not getattr(self.sim, "operations", False)
+                and postcode == self.sim.outage["postcode"]):
             # The sandbox's Footscray record is always "current": keep the record, but place it on
             # the demo clock (current during the outage, past after it).
             result = self.sim.rebase_network_status(result, suburb, state, postcode)

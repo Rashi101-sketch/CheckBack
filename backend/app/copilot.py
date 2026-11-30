@@ -1,8 +1,8 @@
 """Recovery Copilot: answers questions about the outage, explains cases and drafts messages.
 
 Two modes, same tools:
-- **Claude** (when ANTHROPIC_API_KEY is set): Claude Opus 5.5 decides which tools to call through the
-  SDK's async tool runner. Server-side refusal fallback is on.
+- **Gemini** (when GEMINI_API_KEY is set): Google Gemini (GEMINI_MODEL, default gemini-3.5-flash) decides
+  which tools to call, through the Gemini API's function calling.
 - **Rules** (no key, or the API is unreachable): the same tools are called by simple rules, so the
   demo works offline and on stage without depending on the venue's internet.
 
@@ -12,7 +12,6 @@ returned to the screen, and Telstra calls it makes appear in the API inspector.
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -24,7 +23,6 @@ if TYPE_CHECKING:  # pragma: no cover
 
 log = logging.getLogger("checkback.copilot")
 
-MODEL = "claude-opus-5-5"
 SYSTEM = """You are the Recovery Copilot inside CheckBack, used by a personal-alarm monitoring team after a \
 Telstra mobile outage. CheckBack's rule: an alarm counts as protected only when a fresh test sent after \
 service returned has reached its recipient (the monitoring centre, or a family member who confirms it).
@@ -51,13 +49,13 @@ SUGGESTIONS = [
 @dataclass
 class CopilotResult:
     answer: str
-    mode: str  # "claude" | "rules"
+    mode: str  # "gemini" | "rules"
     tool_calls: list[dict] = field(default_factory=list)
     drafts: list[dict] = field(default_factory=list)
     note: str = ""
 
     def as_dict(self) -> dict:
-        return {"answer": self.answer, "mode": self.mode, "model": MODEL if self.mode == "claude" else None,
+        return {"answer": self.answer, "mode": self.mode, "model": (_last_good or model_name()) if self.mode == "gemini" else None,
                 "tool_calls": self.tool_calls, "drafts": self.drafts, "note": self.note}
 
 
@@ -271,95 +269,160 @@ async def _rules(tools: CopilotTools, question: str) -> CopilotResult:
     return CopilotResult(text, "rules", tools.calls)
 
 
-# ------------------------------------------------------------------ Claude mode
-def claude_available() -> bool:
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+# ------------------------------------------------------------------ Gemini mode
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+# The tools as Gemini function declarations (OpenAPI-style schemas).
+FUNCTIONS = [
+    {"name": "fleet_status",
+     "description": "Overall picture: the Telstra outage, how many alarms are protected, being fixed, or need a person.",
+     "parameters": {"type": "object", "properties": {}}},
+    {"name": "list_open_cases",
+     "description": "Alarms not yet proven to work, highest priority first, with the next action, owner and reasons.",
+     "parameters": {"type": "object", "properties": {
+         "limit": {"type": "integer", "description": "How many cases to return (1-20)."}}}},
+    {"name": "get_case",
+     "description": "One person's case: status, the Telstra signals behind it, the recovery ladder and the evidence trail.",
+     "parameters": {"type": "object", "properties": {
+         "person": {"type": "string", "description": "The client's first name (e.g. Ken) or a case number."}},
+         "required": ["person"]}},
+    {"name": "check_network",
+     "description": "Ask Telstra's Network Availability API whether there is an outage in a suburb (real sandbox call).",
+     "parameters": {"type": "object", "properties": {
+         "suburb": {"type": "string", "description": "Suburb name, e.g. Footscray."},
+         "state": {"type": "string", "description": "Australian state code, e.g. VIC."},
+         "postcode": {"type": "string", "description": "Four-digit postcode as text, e.g. 3011."}},
+         "required": ["suburb", "state", "postcode"]}},
+    {"name": "draft_message",
+     "description": "Write a DRAFT (never sent): a family restart text, an operator call script, or a field handover note.",
+     "parameters": {"type": "object", "properties": {
+         "person": {"type": "string", "description": "The client's first name."},
+         "purpose": {"type": "string", "description": "One of: family text, call script, handover."}},
+         "required": ["person", "purpose"]}},
+]
 
 
-async def _claude(tools: CopilotTools, question: str, history: list[dict]) -> CopilotResult:
-    from anthropic import AsyncAnthropic, beta_async_tool
+# Tried in order. A model that's busy (503), rate-limited (429), retired (404) or slow is skipped, and
+# the last one that answered is tried first next time, so a busy model costs one slow answer at most.
+DEFAULT_MODELS = "gemini-3.8-flash,gemini-3-flash-preview,gemini-3.1-flash-lite"
+_last_good: str | None = None
 
-    @beta_async_tool
-    async def fleet_status() -> str:
-        """Overall picture: the Telstra outage, how many alarms are protected, being fixed, or need a person."""
-        return json.dumps(tools.fleet_status())
 
-    @beta_async_tool
-    async def list_open_cases(limit: int = 8) -> str:
-        """Alarms not yet proven to work, highest priority first, with the next action, owner and reasons.
+def models() -> list[str]:
+    names = [m.strip() for m in os.getenv("GEMINI_MODELS", DEFAULT_MODELS).split(",") if m.strip()]
+    if _last_good in names:
+        names.remove(_last_good)
+        names.insert(0, _last_good)
+    return names
 
-        Args:
-            limit: How many cases to return (1-20).
-        """
-        return json.dumps(tools.list_open_cases(limit))
 
-    @beta_async_tool
-    async def get_case(person: str) -> str:
-        """One person's case: status, the Telstra signals behind it, the recovery ladder and the evidence trail.
+def model_name() -> str:
+    return models()[0]
 
-        Args:
-            person: The client's first name (e.g. "Ken") or a case number.
-        """
-        return json.dumps(tools.get_case(person))
 
-    @beta_async_tool
-    async def check_network(suburb: str, state: str, postcode: str) -> str:
-        """Ask Telstra's Network Availability API whether there is an outage in a suburb (real sandbox call).
+def ai_available() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY"))
 
-        Args:
-            suburb: Suburb name, e.g. "Footscray".
-            state: Australian state code, e.g. "VIC".
-            postcode: Four-digit postcode as text, e.g. "3011".
-        """
-        return json.dumps(await tools.check_network(suburb, state, postcode))
 
-    @beta_async_tool
-    async def draft_message(person: str, purpose: str) -> str:
-        """Write a DRAFT (never sent): a family restart text, an operator call script, or a field handover note.
+async def _run_tool(tools: CopilotTools, name: str, args: dict) -> dict:
+    if name == "fleet_status":
+        return tools.fleet_status()
+    if name == "list_open_cases":
+        return tools.list_open_cases(int(args.get("limit") or 8))
+    if name == "get_case":
+        return tools.get_case(str(args.get("person", "")))
+    if name == "check_network":
+        return await tools.check_network(str(args.get("suburb", "")), str(args.get("state", "")),
+                                         str(args.get("postcode", "")))
+    if name == "draft_message":
+        return tools.draft_message(str(args.get("person", "")), str(args.get("purpose", "family text")))
+    return {"error": f"Unknown tool {name}"}
 
-        Args:
-            person: The client's first name.
-            purpose: "family text", "call script" or "handover".
-        """
-        return json.dumps(tools.draft_message(person, purpose))
 
-    client = AsyncAnthropic(timeout=60.0, max_retries=1)
-    messages = [*history[-6:], {"role": "user", "content": question}]
-    runner = client.beta.messages.tool_runner(
-        model=MODEL,
-        max_tokens=16000,
-        system=SYSTEM,
-        output_config={"effort": "low"},  # quick, chat-style answers in a live demo
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # if Claude Opus 5.5 declines, the API re-runs on a fallback model
-        tools=[fleet_status, list_open_cases, get_case, check_network, draft_message],
-        messages=messages,
-        max_iterations=6,
-    )
-    final = None
-    async for message in runner:
-        final = message
-    if final is None:
-        raise RuntimeError("no response")
-    if final.stop_reason == "refusal":
-        return CopilotResult("I can't help with that one. Try asking about the outage or a person's case.",
-                             "claude", tools.calls, tools.drafts)
-    text = "\n".join(b.text for b in final.content if b.type == "text").strip()
-    return CopilotResult(text or "Done.", "claude", tools.calls, tools.drafts)
+async def _gemini(tools: CopilotTools, question: str, history: list[dict]) -> CopilotResult:
+    import httpx
+
+    contents: list[dict] = []
+    for h in history[-6:]:
+        text = str(h.get("content") or "").strip()
+        if text:
+            contents.append({"role": "model" if h.get("role") == "assistant" else "user", "parts": [{"text": text}]})
+    contents.append({"role": "user", "parts": [{"text": question}]})
+    body: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "tools": [{"functionDeclarations": FUNCTIONS}],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048},
+    }
+    headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"], "Content-Type": "application/json"}
+    chosen: str | None = None  # once a model answers, the rest of this question stays on it
+
+    async def call(http: httpx.AsyncClient) -> dict:
+        import asyncio
+
+        nonlocal chosen
+        global _last_good
+        last_error: Exception = RuntimeError("no Gemini model configured")
+        for model in ([chosen] if chosen else models()):
+            try:
+                r = await http.post(GEMINI_URL.format(model=model), headers=headers,
+                                    json={**body, "contents": contents})
+                if chosen and r.status_code in (429, 500, 503):  # busy mid-answer: one short retry
+                    await asyncio.sleep(1.5)
+                    r = await http.post(GEMINI_URL.format(model=model), headers=headers,
+                                        json={**body, "contents": contents})
+                if r.status_code in (404, 429, 500, 503) and not chosen:
+                    last_error = httpx.HTTPStatusError(f"{model}: {r.status_code}", request=r.request, response=r)
+                    log.info("Copilot: %s answered %s, trying the next model", model, r.status_code)
+                    continue
+                r.raise_for_status()
+                chosen = _last_good = model
+                return r.json()
+            except httpx.TimeoutException as exc:
+                last_error = exc
+                log.info("Copilot: %s was too slow, trying the next model", model)
+                if chosen:
+                    break
+        raise last_error
+
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        for _ in range(6):  # at most six rounds of tool use
+            data = await call(http)
+            cands = data.get("candidates") or []
+            if not cands:
+                reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")
+                return CopilotResult(f"I can't help with that one ({reason}). Try asking about the outage or a "
+                                     f"person's case.", "gemini", tools.calls, tools.drafts)
+            parts = (cands[0].get("content") or {}).get("parts") or []
+            calls = [p["functionCall"] for p in parts if "functionCall" in p]
+            if not calls:
+                text = "\n".join(p["text"] for p in parts if p.get("text") and not p.get("thought")).strip()
+                return CopilotResult(text or "Done.", "gemini", tools.calls, tools.drafts)
+            # Send the model's turn back unchanged (it may carry thought signatures), then the tool results.
+            contents.append({"role": "model", "parts": parts})
+            replies = []
+            for c in calls:
+                result = await _run_tool(tools, c.get("name", ""), c.get("args") or {})
+                reply: dict[str, Any] = {"name": c.get("name", ""), "response": {"result": result}}
+                if c.get("id"):
+                    reply["id"] = c["id"]
+                replies.append({"functionResponse": reply})
+            contents.append({"role": "user", "parts": replies})
+    return CopilotResult("I looked up a lot but couldn't finish. Try a narrower question.", "gemini",
+                         tools.calls, tools.drafts)
 
 
 async def ask(world: World, question: str, history: list[dict] | None = None) -> dict:
     tools = CopilotTools(world)
-    if claude_available():
+    if ai_available():
         try:
-            return (await _claude(tools, question, history or [])).as_dict()
+            return (await _gemini(tools, question, history or [])).as_dict()
         except Exception as exc:  # noqa: BLE001 - any API problem falls back to the rules, and we say so
-            log.warning("Copilot: Claude call failed (%s); using rules", type(exc).__name__)
+            log.warning("Copilot: Gemini call failed (%s); using rules", type(exc).__name__)
             tools.calls.clear()
             tools.drafts.clear()
             result = await _rules(tools, question)
-            result.note = f"Claude wasn't reachable ({type(exc).__name__}), so this answer comes from rules."
+            result.note = f"Gemini wasn't reachable ({type(exc).__name__}), so this answer comes from rules."
             return result.as_dict()
     result = await _rules(tools, question)
-    result.note = "Rule-based answer (no Claude API key on this server)."
+    result.note = "Rule-based answer (no Gemini API key on this server)."
     return result.as_dict()

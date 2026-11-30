@@ -78,7 +78,7 @@ const SLIDES: Slide[] = [
     body: (
       <div className="flex h-full flex-col">
         <H>Telstra's signals in, a protected person out.</H>
-        <div className="mt-8 origin-top-left scale-[0.92]"><ArchitectureDiagram compact /></div>
+        <div className="mx-auto mt-4 w-[740px]"><ArchitectureDiagram compact /></div>
       </div>
     ),
   },

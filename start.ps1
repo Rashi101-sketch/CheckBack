@@ -1,7 +1,11 @@
 param(
-    # mock = replay the recorded Telstra sandbox answers (works offline); live = call the sandbox now
-    [ValidateSet('mock', 'live')]
-    [string]$Mode = 'mock',
+    # Run a provider's own alarm fleet (CSV, see examples/fleet-example.csv): operations mode, real time,
+    # nothing simulated. Leave it out to run the built-in demo story (a synthetic fleet in Footscray).
+    [string]$Fleet = '',
+    # Telstra APIs: 'recorded' replays real sandbox answers (works offline); 'live' calls the TDev sandbox
+    # now (needs TELSTRA_CLIENT_ID / TELSTRA_CLIENT_SECRET in backend\.env).
+    [ValidateSet('recorded', 'live')]
+    [string]$Telstra = 'recorded',
     [int]$Port = 8000,
     # Let phones on the same Wi-Fi open the pendant and family pages (QR codes in the console)
     [switch]$Phones,
@@ -14,7 +18,14 @@ $projectRoot = $PSScriptRoot
 $backend = Join-Path $projectRoot 'backend'
 $python = Join-Path $backend '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) {
-    throw 'Install backend dependencies using the README before starting the demo.'
+    throw 'Install the backend first (README: "Install").'
+}
+
+if ($Fleet) {
+    $Fleet = (Resolve-Path -LiteralPath $Fleet).Path
+    $env:CHECKBACK_FLEET = $Fleet
+} else {
+    Remove-Item Env:CHECKBACK_FLEET -ErrorAction SilentlyContinue
 }
 
 if (-not $NoBuild) {
@@ -27,16 +38,16 @@ if (-not $NoBuild) {
     }
 }
 
-$env:TELSTRA_MODE = $Mode
+$env:TELSTRA_MODE = if ($Telstra -eq 'live') { 'live' } else { 'mock' }
 $env:PORT = [string]$Port
 if (-not $env:CHECKBACK_DB) {
-    $env:CHECKBACK_DB = Join-Path $env:TEMP "checkback-demo-$Port.db"
+    $env:CHECKBACK_DB = Join-Path $env:TEMP "checkback-$Port.db"
 }
 
 $bind = '127.0.0.1'
 if ($Phones) {
     # Reachable from the local network only while this window is open. Windows may ask once whether
-    # Python may accept connections on private networks: allow it for the demo.
+    # Python may accept connections on private networks: allow it.
     $bind = '0.0.0.0'
     $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' -and $_.PrefixOrigin -ne 'WellKnown' } |
@@ -44,7 +55,9 @@ if ($Phones) {
     if ($ip) { Write-Host "Phones on the same Wi-Fi: http://${ip}:$Port/  (use the console's Phones button for QR codes)" }
 }
 
-Write-Host "CheckBack ($Mode) is starting at http://127.0.0.1:$Port/  ·  judge mode: http://127.0.0.1:$Port/judge"
+$what = if ($Fleet) { "operations mode, fleet: $(Split-Path -Leaf $Fleet)" } else { 'demo story' }
+Write-Host "CheckBack ($what; Telstra: $Telstra) is starting at http://127.0.0.1:$Port/"
+Write-Host "  Console: http://127.0.0.1:$Port/console   Story: http://127.0.0.1:$Port/story   API docs: http://127.0.0.1:$Port/api/docs"
 Push-Location $backend
 try {
     & $python -m uvicorn app.main:app --host $bind --port $Port

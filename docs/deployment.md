@@ -8,7 +8,7 @@ CheckBack is a single-process demonstration using synthetic clients and SQLite. 
 2. **New → Blueprint**, pick the repository. Render reads `render.yaml` and builds the Dockerfile.
 3. Wait for the first deploy (the build installs Node and Python packages: about 5–8 minutes).
 4. Open `https://<service>.onrender.com/`. The phone QR codes use that address automatically (Render sets `RENDER_EXTERNAL_HOSTNAME`, which CheckBack trusts as its only public hostname).
-5. Optional: in the service's **Environment** tab add `ANTHROPIC_API_KEY` to switch the Recovery Copilot from rules to Claude.
+5. Optional: in the service's **Environment** tab add `GEMINI_API_KEY` to switch the Recovery Copilot from rules to Google Gemini.
 
 The hosted demo runs in public-demo mode: shared synthetic workspace, recorded Telstra sandbox answers (no Telstra credentials on the server), webhook and provider-feed endpoints disabled, requests rate-limited. The free plan sleeps after ~15 minutes idle; open the link a minute before judges do. Verified locally on 30 Nov 2026 with the same settings (host check, blocked ingestion, CSP, phone links); the container build itself was not run because Docker isn't installed on the authoring laptop.
 
@@ -59,7 +59,7 @@ For Telstra sandbox tests, set `TELSTRA_MODE=live` and supply the current author
 
 ## Local development
 
-Python 3.11+ and Node 22 are supported targets. Install `backend/requirements-lock.txt` plus pytest for development; run `npm ci` in frontend. Build frontend, then run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from backend. `start-demo.ps1` performs the frontend build and launches the local server with a disposable database.
+Python 3.11+ and Node 22 are supported targets. Install `backend/requirements-lock.txt` plus pytest for development; run `npm ci` in frontend. Build frontend, then run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from backend. `start.ps1` performs the frontend build and launches the local server with a disposable database.
 
 Default development mode expects loopback access and allows the local operator workflow without a key. Never bind a development server to a public interface. Deployment mode validates its authentication configuration at startup.
 

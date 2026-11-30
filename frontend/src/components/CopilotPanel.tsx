@@ -4,7 +4,7 @@ import { cx } from "../lib/format";
 
 interface ToolCall { tool: string; input: Record<string, unknown>; summary: string }
 interface Draft { to: string; about: string; case: number | null; body: string; status: string }
-interface Answer { answer: string; mode: "claude" | "rules"; model: string | null; tool_calls: ToolCall[]; drafts: Draft[]; note: string }
+interface Answer { answer: string; mode: "gemini" | "rules"; model: string | null; tool_calls: ToolCall[]; drafts: Draft[]; note: string }
 interface Turn { role: "user" | "assistant"; text: string; meta?: Answer }
 
 /** Tiny, safe formatter: **bold**, line breaks and "- " bullets. No HTML is injected. */
@@ -22,7 +22,7 @@ function Rich({ text }: { text: string }) {
 }
 
 export function CopilotPanel({ onClose, onOpenCase }: { onClose: () => void; onOpenCase: (id: number) => void }) {
-  const [info, setInfo] = useState<{ claude: boolean; model: string; suggestions: string[] } | null>(null);
+  const [info, setInfo] = useState<{ ai: boolean; model: string; suggestions: string[] } | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,7 +60,7 @@ export function CopilotPanel({ onClose, onOpenCase }: { onClose: () => void; onO
         <div className="leading-tight">
           <div className="font-semibold">Recovery Copilot</div>
           <div className="text-[11px] text-slate-300">
-            {info ? (info.claude ? `Claude (${info.model}) · uses CheckBack's tools` : "Rule-based mode (no AI key) · same tools") : "…"}
+            {info ? (info.ai ? `Gemini (${info.model}) · uses CheckBack's tools` : "Rule-based mode (no AI key) · same tools") : "…"}
           </div>
         </div>
         <button onClick={onClose} className="ml-auto rounded-md p-1.5 text-slate-300 hover:bg-white/10" aria-label="Close"><X size={18} /></button>
@@ -88,7 +88,7 @@ export function CopilotPanel({ onClose, onOpenCase }: { onClose: () => void; onO
                 </div>
               )}
               <div className="rounded-2xl rounded-bl-md bg-white px-3 py-2 text-[13px] text-slate-800 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/10">
-                <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-slate-400"><Bot size={11} /> {t.meta?.mode === "claude" ? "Claude" : "Rules"}</div>
+                <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-slate-400"><Bot size={11} /> {t.meta?.mode === "gemini" ? "Gemini" : "Rules"}</div>
                 <Rich text={t.text} />
                 {t.meta?.note && <div className="mt-1.5 text-[11px] text-slate-400">{t.meta.note}</div>}
               </div>

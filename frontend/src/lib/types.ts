@@ -203,7 +203,7 @@ export interface Snapshot {
   pipeline: { signal: number; insight: number; decision: number; action: number; verify: number; api_calls: Record<string, number> };
   not_visible: NotVisible[];
   chapters: Chapter[];
-  config: { public_demo: boolean; live_capable: boolean };
+  config: { public_demo: boolean; live_capable: boolean; operations?: boolean; fleet_file?: string };
   nudge_queue: number;
   nudge_rate: number;
 }

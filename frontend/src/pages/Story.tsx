@@ -164,6 +164,21 @@ export default function Story() {
 
   const wide = beat.id === "proof" || beat.id === "scale";
 
+  if (s?.config.operations) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-paper p-6">
+        <div className="card max-w-lg p-6">
+          <Brand sub={false} />
+          <h1 className="mt-4 text-xl font-semibold text-ink dark:text-white">Story mode runs on the demo fleet</h1>
+          <p className="mt-2 text-slate-600 dark:text-slate-300">
+            This server is in operations mode, running {s.config.fleet_file}. Start it without <code>-Fleet</code> to tell the
+            Footscray story, or open the <Link to="/console" className="font-medium text-brand-dark underline">recovery console</Link>.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-paper lg:h-screen lg:overflow-hidden">
       <header className="flex flex-wrap items-center gap-4 border-b border-slate-200/70 px-5 py-3 dark:border-white/10">

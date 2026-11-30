@@ -8,7 +8,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
-        legacy: resolve(__dirname, "legacy.html"),
       },
     },
   },

@@ -1,0 +1,9 @@
+client_id,name,age,lives_alone,risk,monitoring,contact_name,contact_phone,suburb,state,postcode,lat,lon,device_id,msisdn,carrier,model,kind,backup_route,battery_hours
+C001,Edna,84,yes,high,family,Lou (son),,Footscray,VIC,3011,-37.8003,144.8991,A001,61412345678,Telstra,LiveLife 4GX pendant,,none,30
+C002,Frank,79,yes,medium,centre,,,Footscray,VIC,3011,-37.7988,144.9012,A002,61400002001,Telstra,Tunstall Gem5,,none,24
+C003,Gwen,88,yes,high,centre,Ray (nephew),,Footscray,VIC,3011,-37.8021,144.8968,A003,61400002002,Telstra,Generic 4G pendant (SMS commands),,none,20
+C004,Harold,91,no,medium,centre,,,Footscray,VIC,3011,-37.8037,144.8935,A004,61400010004,Telstra,Tunstall Lifeline Digital,,ethernet,36
+C005,Iris,76,yes,low,family,Mia (daughter),,Seddon,VIC,3011,-37.8071,144.8919,A005,61400010005,Telstra,LiveLife 4GX pendant,,none,30
+C006,Jack,82,yes,medium,centre,,,Yarraville,VIC,3013,-37.8158,144.8893,A006,61400010006,Telstra,Tunstall Lifeline Digital,,none,24
+C007,Kath,85,yes,high,centre,,,West Footscray,VIC,3012,-37.7992,144.8781,A007,0400010007,Optus,Tunstall Gem5,,none,24
+C008,Len,80,no,low,centre,,,Kensington,VIC,3031,-37.7931,144.9302,A008,61400010008,Telstra,Acme Care Pendant 2,mobile_pendant,none,24

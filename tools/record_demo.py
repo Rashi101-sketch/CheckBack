@@ -7,7 +7,7 @@ same time, and shows it on screen during the live moment. Output: an MP4 (H.264)
     python -m pip install playwright==1.49.1 imageio-ffmpeg==0.5.1
     python tools/record_demo.py --base http://127.0.0.1:8000 --out checkback-demo.mp4
 
-Run the server first (ideally `.\\start-demo.ps1 -Mode live` so the badge says LIVE). The team can
+Run the server first (ideally `.\\start.ps1 -Telstra live` so the badge says LIVE). The team can
 re-record with real phones and a voiceover; this script makes a complete silent, captioned draft.
 """
 from __future__ import annotations

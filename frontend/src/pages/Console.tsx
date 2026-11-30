@@ -47,7 +47,18 @@ export default function Console() {
             </div>
           </div>
           <div>
-            <Timeline s={s} onError={setToast} />
+            {s.config.operations ? (
+              <div className="card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-[13px] text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-protected-soft px-2.5 py-1 text-[12px] font-semibold text-protected-ink">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-protected" /> Operations mode
+                </span>
+                <span><b className="text-ink dark:text-white">{s.devices.length}</b> alarms from <b className="text-ink dark:text-white">{s.config.fleet_file}</b></span>
+                <span>Real time · nothing simulated · Telstra: {s.mode === "live" ? "live sandbox" : "recorded sandbox answers"}</span>
+                <span className="text-slate-400">Test signals arrive from the provider's feed at /api/device-signals</span>
+              </div>
+            ) : (
+              <Timeline s={s} onError={setToast} />
+            )}
           </div>
         </main>
       )}

@@ -16,6 +16,5 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src"],
-  "exclude": ["src/legacy"]
+  "include": ["src"]
 }
