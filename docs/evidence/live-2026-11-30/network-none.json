@@ -1,0 +1,34 @@
+{
+  "verified": true,
+  "calls": [
+    {
+      "api": "Network Availability",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "d347f4db-6cfc-45b7-a545-a02da7d1f95d",
+      "summary": "Parramatta 2150: current 0, past 0, near future 0"
+    }
+  ],
+  "network_response": {
+    "correlation-id": "d347f4db-6cfc-45b7-a545-a02da7d1f95d",
+    "status": 200,
+    "timestamp": 1796018635710,
+    "past": [],
+    "near_future": [],
+    "far_future": [],
+    "current": []
+  },
+  "responses": {
+    "Network Availability": {
+      "correlation-id": "d347f4db-6cfc-45b7-a545-a02da7d1f95d",
+      "status": 200,
+      "timestamp": 1796018635710,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    }
+  },
+  "callback_verified": false,
+  "callback_note": "Confirm a Telstra-originated callback separately in the running app."
+}

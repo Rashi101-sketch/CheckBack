@@ -1,0 +1,54 @@
+{
+  "verified": true,
+  "calls": [
+    {
+      "api": "Location Verification",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "895c9ec9-ba4c-4caf-97f3-1e017a78e2aa",
+      "summary": "+61400\u2026 in 1500 m circle: FALSE"
+    },
+    {
+      "api": "Location Retrieval",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "4066b98d-8b0c-4ee1-b75e-b110893c0d99",
+      "summary": "+61400\u2026: POLYGON"
+    }
+  ],
+  "network_response": null,
+  "responses": {
+    "Location Verification": {
+      "verificationResult": "FALSE",
+      "lastLocationTime": "2026-11-30T06:03:34.057Z",
+      "sandbox": "Response from sandbox mock server."
+    },
+    "Location Retrieval": {
+      "lastLocationTime": "2026-11-30T06:03:34.587Z",
+      "area": {
+        "areaType": "POLYGON",
+        "boundary": [
+          {
+            "latitude": -37.8106,
+            "longitude": 144.9601
+          },
+          {
+            "latitude": -37.8106,
+            "longitude": 144.9661
+          },
+          {
+            "latitude": -37.8166,
+            "longitude": 144.9661
+          },
+          {
+            "latitude": -37.8166,
+            "longitude": 144.9601
+          }
+        ]
+      },
+      "sandbox": "Response from sandbox mock server."
+    }
+  },
+  "callback_verified": false,
+  "callback_note": "Confirm a Telstra-originated callback separately in the running app."
+}

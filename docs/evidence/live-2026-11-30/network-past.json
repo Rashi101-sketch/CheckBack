@@ -1,0 +1,60 @@
+{
+  "verified": true,
+  "calls": [
+    {
+      "api": "Network Availability",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "e9e1432a-7df5-4d55-9102-e087f3e1eeac",
+      "summary": "Scarborough 6019: current 0, past 1, near future 0"
+    }
+  ],
+  "network_response": {
+    "correlation-id": "e9e1432a-7df5-4d55-9102-e087f3e1eeac",
+    "status": 200,
+    "timestamp": 1796018625861,
+    "past": [
+      {
+        "state": "WA",
+        "suburb": "Scarborough",
+        "postcode": "6019",
+        "start_timestamp": "2026-11-28 03:27:34 Australia/Perth",
+        "end_timestamp": "2026-11-28 05:50:16 Australia/Perth",
+        "root_cause": "Telstra Network (Hardware/Software/Config)",
+        "duration": 8562,
+        "description": "Mobile services are now available.",
+        "is_planned": false,
+        "technology": "5G"
+      }
+    ],
+    "near_future": [],
+    "far_future": [],
+    "current": []
+  },
+  "responses": {
+    "Network Availability": {
+      "correlation-id": "e9e1432a-7df5-4d55-9102-e087f3e1eeac",
+      "status": 200,
+      "timestamp": 1796018625861,
+      "past": [
+        {
+          "state": "WA",
+          "suburb": "Scarborough",
+          "postcode": "6019",
+          "start_timestamp": "2026-11-28 03:27:34 Australia/Perth",
+          "end_timestamp": "2026-11-28 05:50:16 Australia/Perth",
+          "root_cause": "Telstra Network (Hardware/Software/Config)",
+          "duration": 8562,
+          "description": "Mobile services are now available.",
+          "is_planned": false,
+          "technology": "5G"
+        }
+      ],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    }
+  },
+  "callback_verified": false,
+  "callback_note": "Confirm a Telstra-originated callback separately in the running app."
+}

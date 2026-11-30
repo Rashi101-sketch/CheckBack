@@ -1,0 +1,86 @@
+{
+  "verified": true,
+  "calls": [
+    {
+      "api": "Network Availability",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "7a870ad5-108c-43a9-be24-40285f7faf00",
+      "summary": "Prospect 5082: current 0, past 0, near future 1"
+    }
+  ],
+  "network_response": {
+    "correlation-id": "7a870ad5-108c-43a9-be24-40285f7faf00",
+    "status": 200,
+    "timestamp": 1796018631679,
+    "past": [],
+    "near_future": [
+      {
+        "state": "SA",
+        "suburb": "Prospect",
+        "postcode": "5082",
+        "start_timestamp": "2026-12-05 14:37:29 Australia/Adelaide",
+        "end_timestamp": "2026-12-05 19:59:17 Australia/Adelaide",
+        "root_cause": "Planned Maintenance",
+        "duration": 19308,
+        "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+        "is_planned": true,
+        "technology": "5G"
+      }
+    ],
+    "far_future": [
+      {
+        "state": "SA",
+        "suburb": "Prospect",
+        "postcode": "5082",
+        "start_timestamp": "2026-12-23 21:21:23 Australia/Adelaide",
+        "end_timestamp": "2026-12-24 00:35:21 Australia/Adelaide",
+        "root_cause": "Planned Maintenance",
+        "duration": 11638,
+        "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+        "is_planned": true,
+        "technology": "4G"
+      }
+    ],
+    "current": []
+  },
+  "responses": {
+    "Network Availability": {
+      "correlation-id": "7a870ad5-108c-43a9-be24-40285f7faf00",
+      "status": 200,
+      "timestamp": 1796018631679,
+      "past": [],
+      "near_future": [
+        {
+          "state": "SA",
+          "suburb": "Prospect",
+          "postcode": "5082",
+          "start_timestamp": "2026-12-05 14:37:29 Australia/Adelaide",
+          "end_timestamp": "2026-12-05 19:59:17 Australia/Adelaide",
+          "root_cause": "Planned Maintenance",
+          "duration": 19308,
+          "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+          "is_planned": true,
+          "technology": "5G"
+        }
+      ],
+      "far_future": [
+        {
+          "state": "SA",
+          "suburb": "Prospect",
+          "postcode": "5082",
+          "start_timestamp": "2026-12-23 21:21:23 Australia/Adelaide",
+          "end_timestamp": "2026-12-24 00:35:21 Australia/Adelaide",
+          "root_cause": "Planned Maintenance",
+          "duration": 11638,
+          "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+          "is_planned": true,
+          "technology": "4G"
+        }
+      ],
+      "current": []
+    }
+  },
+  "callback_verified": false,
+  "callback_note": "Confirm a Telstra-originated callback separately in the running app."
+}

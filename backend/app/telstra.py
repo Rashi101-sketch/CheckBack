@@ -161,6 +161,9 @@ class TelstraClient:
         return result
 
     async def loc_subscribe(self, msisdns: list[str], callback: str) -> dict:
+        # Loss of Connectivity rejects E.164 "+" numbers (FIELD_INVALID msisdnFormat,
+        # observed live 30 Nov 2026); it wants digits only, unlike the location APIs.
+        msisdns = [m.strip().lstrip("+") for m in msisdns]
         body = {
             "monitoringType": "LOSS_OF_CONNECTIVITY",
             "subscriptions": [{"msisdn": msisdns, "notificationDestination": callback}],

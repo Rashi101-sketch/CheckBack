@@ -1,0 +1,112 @@
+{
+  "verified": true,
+  "calls": [
+    {
+      "api": "Network Availability",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "bb3b4a36-1af2-41cf-bd7e-19b79125582e",
+      "summary": "Footscray 3011: current 1, past 0, near future 0"
+    },
+    {
+      "api": "Loss of Connectivity",
+      "status": 201,
+      "mode": "live",
+      "correlation_id": "b38392b1-1d8e-4678-9f9f-dd45403584e3",
+      "summary": "subscribed 1 alarm SIMs"
+    },
+    {
+      "api": "Location Verification",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "f5cde942-bcce-42b0-8fef-2e1cf5da4116",
+      "summary": "+61412\u2026 in 1500 m circle: TRUE"
+    },
+    {
+      "api": "Location Retrieval",
+      "status": 200,
+      "mode": "live",
+      "correlation_id": "6206d9b7-e572-41dd-a6a0-52c4b90744c1",
+      "summary": "+61412\u2026: circle, radius 800 m"
+    }
+  ],
+  "network_response": {
+    "correlation-id": "bb3b4a36-1af2-41cf-bd7e-19b79125582e",
+    "status": 200,
+    "timestamp": 1796018831002,
+    "past": [],
+    "near_future": [],
+    "far_future": [],
+    "current": [
+      {
+        "state": "VIC",
+        "suburb": "Footscray",
+        "postcode": "3011",
+        "start_timestamp": "2026-11-30 15:54:07 Australia/Melbourne",
+        "end_timestamp": "2026-11-30 19:23:55 Australia/Melbourne",
+        "root_cause": "Telstra Network (Hardware/Software/Config)",
+        "duration": 12587,
+        "description": "Customers may experience difficulties making and receiving calls or using data via their mobile service",
+        "is_planned": false,
+        "technology": "4G"
+      }
+    ]
+  },
+  "responses": {
+    "Network Availability": {
+      "correlation-id": "bb3b4a36-1af2-41cf-bd7e-19b79125582e",
+      "status": 200,
+      "timestamp": 1796018831002,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": [
+        {
+          "state": "VIC",
+          "suburb": "Footscray",
+          "postcode": "3011",
+          "start_timestamp": "2026-11-30 15:54:07 Australia/Melbourne",
+          "end_timestamp": "2026-11-30 19:23:55 Australia/Melbourne",
+          "root_cause": "Telstra Network (Hardware/Software/Config)",
+          "duration": 12587,
+          "description": "Customers may experience difficulties making and receiving calls or using data via their mobile service",
+          "is_planned": false,
+          "technology": "4G"
+        }
+      ]
+    },
+    "Loss of Connectivity": {
+      "correlation-id": "b38392b1-1d8e-4678-9f9f-dd45403584e3",
+      "status": 201,
+      "timeStamp": 1796018831528,
+      "message": "successful",
+      "subscriptions": [
+        {
+          "subscriptionId": "00000000-0000-4000-8000-061412345678",
+          "msisdn": "61412345678",
+          "status": 201,
+          "notificationDestination": "https://example.com/notifications"
+        }
+      ]
+    },
+    "Location Verification": {
+      "verificationResult": "TRUE",
+      "lastLocationTime": "2026-11-30T06:07:12.146Z",
+      "sandbox": "Response from sandbox mock server."
+    },
+    "Location Retrieval": {
+      "lastLocationTime": "2026-11-30T06:07:12.683Z",
+      "area": {
+        "areaType": "CIRCLE",
+        "center": {
+          "latitude": -37.8136,
+          "longitude": 144.9631
+        },
+        "radius": 800
+      },
+      "sandbox": "Response from sandbox mock server."
+    }
+  },
+  "callback_verified": false,
+  "callback_note": "Confirm a Telstra-originated callback separately in the running app."
+}

@@ -46,8 +46,9 @@ class Settings:
     client_secret: str = field(default=os.getenv("TELSTRA_CLIENT_SECRET", ""), repr=False)
     token_url: str = os.getenv(
         "TELSTRA_TOKEN_URL",
-        "https://prod.okapi.ogw.evolve.okapi.telstra.com/og-network-auth-prod"
-        "/api/realms/network-auth/protocol/openid-connect/token",
+        # Sandbox token endpoint: form body with client_id + client_secret
+        # (verified live 30 Nov 2026; the network-auth realm URL rejects TDev keys).
+        "https://prod.okapi.ogw.evolve.okapi.telstra.com/telstradev/v1/sandbox/oauth/token",
     )
     scopes: str = os.getenv("TELSTRA_SCOPES", "")
 
