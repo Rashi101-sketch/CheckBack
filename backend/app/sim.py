@@ -83,7 +83,8 @@ class Simulator:
         self.by_msisdn = {d["msisdn"]: d["id"] for d in devices}
         self.rng = random.Random(seed)
         self.autopilot = True
-        self.manual: set[str] = set()  # devices a real person drives from a phone (no autopilot)
+        self.manual: set[str] = set()  # pendants a real phone plays (no autopilot for the device)
+        self.family_manual: set[str] = set()  # family contacts a real phone plays (no scripted replies)
         self.engine: Engine | None = None
         self.deliver_loss: Deliver | None = None
         self.deliver_signal: Deliver | None = None
@@ -256,7 +257,8 @@ class Simulator:
 
     # --------------------------------------------- autopilot (scripted people)
     def on_guidance(self, case: dict, channel: str) -> None:
-        if not self.autopilot or not self.engine or case["device_id"] in self.manual:
+        dev = case["device_id"]
+        if not self.autopilot or not self.engine or dev in self.manual or dev in self.family_manual:
             return
         eng, cid, dev_id = self.engine, case["id"], case["device_id"]
         if channel == "family_sms":
@@ -280,7 +282,7 @@ class Simulator:
             self.after(12, "Operator checks the test", check_result)
 
     def on_family_test(self, case: dict) -> None:
-        if not self.autopilot or not self.engine or case["device_id"] in self.manual:
+        if not self.autopilot or not self.engine or case["device_id"] in self.family_manual:
             return
         eng, cid = self.engine, case["id"]
 

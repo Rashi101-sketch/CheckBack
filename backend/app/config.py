@@ -76,6 +76,7 @@ class Settings:
     operator_token: str = field(default=os.getenv("CHECKBACK_OPERATOR_TOKEN", ""), repr=False)
     ingest_token: str = field(default=os.getenv("CHECKBACK_INGEST_TOKEN", ""), repr=False)
     allowed_hosts: str = os.getenv("CHECKBACK_ALLOWED_HOSTS", "localhost,127.0.0.1,test,testserver")
+    public_url: str = os.getenv("CHECKBACK_PUBLIC_URL", "").rstrip("/")  # e.g. the hosted demo address
     max_body_bytes: int = 65536
     mutation_limit: int = 90
 

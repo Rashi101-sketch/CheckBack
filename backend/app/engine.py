@@ -652,6 +652,18 @@ class Engine:
             steps = " ".join(f"{i}) {s}" for i, s in enumerate(model["restart_steps"], 1))
             body = (f"Hi {first}, {client['name']}'s alarm hasn't confirmed it's working after today's Telstra "
                     f"outage. Please help restart it: {steps} Reply DONE when finished.")
+            if dev["id"] in self.sim.manual or dev["id"] in self.sim.family_manual:
+                # A real person is in the loop (phones in the live demo): the operator approves the text first.
+                self.store.insert("messages", {
+                    "ts": iso(now), "direction": "draft", "channel": "SMS", "party": contact,
+                    "device_id": dev["id"], "case_id": case["id"], "body": body,
+                })
+                self.set_case(case, rung="guided_restart", rung_started_at=iso(now), owner="Operator: approve text",
+                              people_needed=1, next_action=f"Text to {first} drafted with the approved restart "
+                                                           f"steps: approve it to send")
+                self.log("action", f"Family text drafted for {contact}: waiting for operator approval.",
+                         dev["id"], case["id"], source="SMS to family")
+                return
             self.store.insert("messages", {
                 "ts": iso(now), "direction": "out", "channel": "SMS", "party": contact,
                 "device_id": dev["id"], "case_id": case["id"], "body": body,
@@ -748,6 +760,38 @@ class Engine:
             else:
                 return {"ok": False, "error": f"unknown action {action}"}
             return {"ok": True}
+
+    async def approve_family_text(self, case_id: int, actor: str = "Operator") -> dict:
+        async with self._lock:
+            case = self.case(case_id)
+            draft = self.store.one("SELECT * FROM messages WHERE case_id = ? AND direction = 'draft' "
+                                   "ORDER BY id DESC LIMIT 1", (case_id,))
+            if not case or not draft:
+                return {"ok": False, "error": "no drafted text waiting for approval"}
+            now = self.clock.now()
+            self.store.update("messages", "id", draft["id"], {"direction": "out", "ts": iso(now)})
+            client = self.client_for_device(case["device_id"])
+            self.set_case(case, actor=actor, owner=f"Family: {draft['party']}", rung_started_at=iso(now),
+                          next_action="Family asked to restart it (SMS sent): waiting for a reply and a fresh test")
+            self.log("action", f"Guided restart sent by SMS to {draft['party']} for {client['name']} "
+                               f"(approved by {actor}).", case["device_id"], case_id, actor, source="SMS to family")
+            self.sim.on_guidance(self.case(case_id) or case, "family_sms")
+            return {"ok": True}
+
+    async def family_reply(self, device_id: str, reply: str) -> dict:
+        """A real phone acting as the family contact replies DONE (restarted) or GOT IT (test arrived)."""
+        case = self.open_case(device_id)
+        if not case:
+            return {"ok": False, "error": "nothing open for this alarm"}
+        client = self.client_for_device(device_id)
+        party = (client.get("contact_name") or "Family").split(" ")[0]
+        if reply == "DONE":
+            await self.inbound_message(case["id"], "DONE - I've restarted it", party=party)
+            if device_id not in self.sim.manual:  # no phone is playing the pendant: simulate the restart
+                self.sim.physical_restart(device_id)
+            return {"ok": True}
+        await self.inbound_message(case["id"], "GOT IT - the test came through", party=party)
+        return await self.case_action(case["id"], "family_confirmed", actor=f"Family: {party}")
 
     async def inbound_message(self, case_id: int, body: str, party: str = "Family") -> None:
         case = self.case(case_id)

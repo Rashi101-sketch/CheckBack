@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import socket
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
 import httpx
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -40,6 +41,8 @@ class World:
         self.direct_webhook = direct_webhook  # tests skip the HTTP hop
         self.lock = asyncio.Lock()
         self.http = httpx.AsyncClient(timeout=10.0)
+        # Phones playing a pendant or a family contact. Kept across rebuilds (reset, chapter jumps).
+        self.claims: dict[str, set[str]] = {"pendant": set(), "family": set()}
         self.clock: SimClock
         self.sim: Simulator
         self.telstra: TelstraClient
@@ -63,6 +66,7 @@ class World:
         self.clock = SimClock(demo_start(self.outage), speed=speed)
         self.sim = Simulator(self.clock, truth, devices, self.outage)
         self.telstra.sim = self.sim
+        self.sim.manual, self.sim.family_manual = self.claims["pendant"], self.claims["family"]
         self.engine = Engine(self.store, self.clock, self.sim, self.telstra, settings)
         self.sim.engine = self.engine
         self.sim.deliver_loss = self.post_loss_event
@@ -157,10 +161,26 @@ async def lifespan(_: FastAPI):
     await world.close()
 
 
+def lan_ip() -> str | None:
+    """This computer's address on the local network, so phones can open the demo."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("10.255.255.255", 1))  # no packet is sent; this only picks the outgoing interface
+        ip = probe.getsockname()[0]
+        return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+    finally:
+        probe.close()
+
+
 app = FastAPI(title="CheckBack", version="1.0", lifespan=lifespan,
               docs_url="/api/docs" if settings.environment == "development" else None,
               redoc_url=None, openapi_url="/api/openapi.json" if settings.environment == "development" else None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=[h.strip() for h in settings.allowed_hosts.split(",") if h.strip()])
+_hosts = [h.strip() for h in settings.allowed_hosts.split(",") if h.strip()]
+if settings.environment == "development" and (_ip := lan_ip()):
+    _hosts.append(_ip)  # phones on the same Wi-Fi open the laptop's address (only reachable if bound to 0.0.0.0)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
 app.add_middleware(SecurityBoundary)
 
 
@@ -248,10 +268,10 @@ async def go_to_chapter(body: Chapter) -> dict:
     async with world.lock:
         target = next(c["at"] for c in world.chapters if c["id"] == body.id)
         if target < world.clock.now():
-            speed_now, autopilot, manual = world.clock.speed, world.sim.autopilot, set(world.sim.manual)
+            speed_now, autopilot = world.clock.speed, world.sim.autopilot
             await world.telstra.aclose()
             await world.build(speed=speed_now)
-            world.sim.autopilot, world.sim.manual = autopilot, manual
+            world.sim.autopilot = autopilot
             target = next(c["at"] for c in world.chapters if c["id"] == body.id)
         await world.fast_forward(target)
         return {"chapter": body.id, "now": iso(world.clock.now())}
@@ -365,9 +385,83 @@ async def health() -> dict:
 
 
 @app.get("/api/config")
-async def public_config() -> dict:
+async def public_config(request: Request) -> dict:
+    host = request.url.hostname or ""
+    base = str(request.base_url).rstrip("/")
+    if host in ("localhost", "127.0.0.1", "::1") and (ip := lan_ip()):
+        base = f"{request.url.scheme}://{ip}:{request.url.port or 80}"
     return {"public_demo": settings.public_demo, "auth_required": bool(settings.operator_token) and not settings.public_demo,
-            "synthetic_data": True, "version": "1.0"}
+            "synthetic_data": True, "version": "3.0", "phone_base": settings.public_url or base,
+            "phones_on_lan": host in ("localhost", "127.0.0.1", "::1")}
+
+
+# ------------------------------------------------------------------ phones (live demo)
+class Claim(Input):
+    role: Literal["pendant", "family"]
+    on: bool = True
+
+
+class FamilyReply(Input):
+    reply: Literal["DONE", "GOT IT"]
+
+
+def _known_device(device_id: str) -> None:
+    if not world.engine.device(device_id):
+        raise HTTPException(404, "Unknown device")
+
+
+@app.post("/api/twin/{device_id}/claim")
+async def twin_claim(device_id: str, body: Claim) -> dict:
+    """A phone takes over (or releases) a pendant or a family contact, so autopilot leaves it alone."""
+    async with world.lock:
+        _known_device(device_id)
+        group = world.claims[body.role]
+        (group.add if body.on else group.discard)(device_id)
+        name = world.engine.client_for_device(device_id).get("name")
+        world.engine.log("note", f"A phone {'is now playing' if body.on else 'stopped playing'} "
+                                 f"{name}'s {'pendant' if body.role == 'pendant' else 'family contact'}.",
+                         device_id, actor="Demo", source="Person")
+    return {"ok": True, "pendant": sorted(world.claims["pendant"]), "family": sorted(world.claims["family"])}
+
+
+@app.post("/api/twin/{device_id}/restart")
+async def twin_restart(device_id: str) -> dict:
+    async with world.lock:
+        _known_device(device_id)
+        await world.sim.twin_restart(device_id)
+        world.engine.log("action", f"{world.engine.client_for_device(device_id).get('name')}'s pendant was "
+                                   f"switched off and on again.", device_id, actor="Person at the pendant",
+                         source="Person")
+    return {"ok": True}
+
+
+@app.post("/api/twin/{device_id}/test")
+async def twin_test(device_id: str) -> dict:
+    async with world.lock:
+        _known_device(device_id)
+        if not world.sim.truth[device_id]["online"]:
+            return {"sent": False, "reason": "No network: the pendant can't send anything yet"}
+        result = await world.sim.twin_test(device_id) or {}
+    return {"sent": True, **result}
+
+
+@app.post("/api/twin/{device_id}/family-reply")
+async def twin_family_reply(device_id: str, body: FamilyReply) -> dict:
+    async with world.lock:
+        _known_device(device_id)
+        result = await world.engine.family_reply(device_id, body.reply)
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "Nothing to reply to"))
+    return result
+
+
+@app.post("/api/cases/{case_id}/approve-text")
+async def approve_text(case_id: int) -> dict:
+    async with world.lock:
+        result = await world.engine.approve_family_text(case_id, actor="Operator (you)")
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "Nothing to approve"))
+    return result
 
 
 @app.post("/api/sim/rehearse")

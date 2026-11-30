@@ -116,7 +116,7 @@ export interface ApiRow {
 export interface Message {
   id: number;
   ts: string;
-  direction: "in" | "out";
+  direction: "in" | "out" | "draft";
   channel: string;
   party: string;
   device_id: string;

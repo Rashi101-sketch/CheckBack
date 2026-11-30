@@ -4,6 +4,7 @@ import { ApiInspector } from "../components/ApiInspector";
 import { CaseDrawer } from "../components/CaseDrawer";
 import { Counters } from "../components/Counters";
 import { FleetMap } from "../components/FleetMap";
+import { PhonesModal } from "../components/PhonesModal";
 import { Pipeline } from "../components/Pipeline";
 import { Queue } from "../components/Queue";
 import { Timeline } from "../components/Timeline";
@@ -17,11 +18,12 @@ export default function Console() {
   const { data: s, connected, error } = useLive<Snapshot>("console", "", api.state);
   const [selected, setSelected] = useState<number | null>(null);
   const [inspector, setInspector] = useState(false);
+  const [phones, setPhones] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-100 lg:h-screen lg:overflow-hidden">
-      <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} />
+      <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} onPhones={() => setPhones(true)} />
       {!s ? (
         <div className="grid flex-1 place-items-center text-sm text-slate-500">{error || "Connecting to CheckBack…"}</div>
       ) : (
@@ -49,6 +51,7 @@ export default function Console() {
       )}
       {s && selected !== null && <CaseDrawer caseId={selected} s={s} onClose={() => setSelected(null)} onError={setToast} />}
       {s && inspector && <ApiInspector s={s} onClose={() => setInspector(false)} />}
+      {s && phones && <PhonesModal s={s} onClose={() => setPhones(false)} />}
       <Toast message={toast} onDone={() => setToast(null)} />
     </div>
   );

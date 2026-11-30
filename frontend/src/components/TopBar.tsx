@@ -1,4 +1,4 @@
-import { Activity, Radio, Wifi, WifiOff } from "lucide-react";
+import { Activity, Radio, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Brand } from "./Brand";
 import { cx, hhmm, phaseOf } from "../lib/format";
@@ -11,7 +11,7 @@ const NAV = [
   { to: "/report", label: "Report" },
 ];
 
-export function TopBar({ s, connected, onInspector }: { s: Snapshot | null; connected: boolean; onInspector?: () => void }) {
+export function TopBar({ s, connected, onInspector, onPhones }: { s: Snapshot | null; connected: boolean; onInspector?: () => void; onPhones?: () => void }) {
   const phase = s ? phaseOf(s) : "before";
   const sc = s?.scenario;
   const phaseText = {
@@ -60,6 +60,11 @@ export function TopBar({ s, connected, onInspector }: { s: Snapshot | null; conn
             >
               <Radio size={12} /> {s?.mode === "live" ? "LIVE Telstra sandbox" : "Recorded sandbox"}
             </span>
+          )}
+          {onPhones && (
+            <button onClick={onPhones} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-medium text-slate-100 hover:bg-white/15">
+              <Smartphone size={12} /> Phones
+            </button>
           )}
           {onInspector && (
             <button onClick={onInspector} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-medium text-slate-100 hover:bg-white/15">

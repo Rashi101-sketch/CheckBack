@@ -47,8 +47,8 @@ def chapters(outage: dict) -> list[dict]:
          "caption": "Ken's pendant goes silent, but the network says he isn't in the outage area. A person checks on him now."},
         {"id": "restore", "label": "Restore", "at": e + timedelta(minutes=1),
          "caption": "Service is back. The network is fine, but are the alarms?"},
-        {"id": "recovery", "label": "Recovery", "at": e + timedelta(minutes=24),
-         "caption": "Most alarms prove themselves. CheckBack fixes what it can remotely and hands the rest to named people."},
+        {"id": "recovery", "label": "Recovery", "at": e + timedelta(minutes=30),
+         "caption": "Most alarms prove themselves or are fixed remotely. Arthur's is still stuck, so CheckBack drafts a text to his daughter Sam."},
         {"id": "proof", "label": "Proof", "at": e + timedelta(minutes=90),
          "caption": "Same outage, three ways."},
     ]

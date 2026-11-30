@@ -60,7 +60,7 @@ export const api = {
   liveCheck: () => call<{ all_live: boolean; calls: unknown[] }>("/api/telstra/live-check", {}),
   twinRestart: (deviceId: string) => call(`/api/twin/${deviceId}/restart`, {}),
   twinTest: (deviceId: string) => call(`/api/twin/${deviceId}/test`, {}),
-  twinClaim: (deviceId: string, on: boolean) => call(`/api/twin/${deviceId}/claim`, { on }),
+  twinClaim: (deviceId: string, role: "pendant" | "family", on: boolean) => call(`/api/twin/${deviceId}/claim`, { role, on }),
   familyReply: (deviceId: string, reply: "DONE" | "GOT IT") => call(`/api/twin/${deviceId}/family-reply`, { reply }),
   approveFamilyText: (caseId: number) => call(`/api/cases/${caseId}/approve-text`, {}),
 };
