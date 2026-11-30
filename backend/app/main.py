@@ -448,6 +448,17 @@ async def twin_claim(device_id: str, body: Claim) -> dict:
     return {"ok": True, "pendant": sorted(world.claims["pendant"]), "family": sorted(world.claims["family"])}
 
 
+@app.get("/api/twin/{device_id}")
+async def twin_status(device_id: str) -> dict:
+    """Small status for hardware twins (an ESP32 pendant polls this; the full snapshot is too big)."""
+    async with world.lock:
+        _known_device(device_id)
+        twin = world.sim.twin_state(device_id)
+        case = world.store.one("SELECT status FROM cases WHERE device_id = ? ORDER BY id DESC LIMIT 1", (device_id,))
+    return {"online": twin["online"], "restarting": twin["restarting"], "manual": twin["manual"],
+            "case": case["status"] if case else None}
+
+
 @app.post("/api/twin/{device_id}/restart")
 async def twin_restart(device_id: str) -> dict:
     async with world.lock:

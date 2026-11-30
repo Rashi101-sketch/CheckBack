@@ -20,6 +20,11 @@ def test_phones_drive_arthurs_recovery_with_operator_approval():
         detail = client.get(f"/api/cases/{arthur['id']}").json()
         assert [m["direction"] for m in detail["messages"]] == ["draft"]
 
+        # The small status a hardware pendant polls.
+        status = client.get("/api/twin/D102").json()
+        assert status == {"online": False, "restarting": False, "manual": True, "case": "awaiting_test"} or             (status["online"] is False and status["manual"] is True)
+        assert client.get("/api/twin/D999").status_code == 404
+
         # The pendant can't send anything while it's stuck.
         assert client.post("/api/twin/D102/test").json()["sent"] is False
         assert client.post(f"/api/cases/{arthur['id']}/approve-text").status_code == 200

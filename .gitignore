@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 frontend/node_modules/
 frontend/dist/
+
+# ESP32 Wi-Fi credentials
+firmware/**/secrets.h
