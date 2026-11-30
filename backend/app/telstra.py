@@ -10,20 +10,24 @@ mode = "live": the TDev sandbox answers; if a call fails, the mock answer is use
 """
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime
 import uuid
 from typing import Any, Callable
 from urllib.parse import quote, urlencode
 
 import httpx
 
-from .config import Settings
+from .config import MELBOURNE, Settings
 from .sim import Simulator
 from .store import Store
 
+NA_CACHE_SECONDS = 45.0  # real seconds a live Network Availability answer is reused by the demo loop
+
 
 class TelstraClient:
-    def __init__(self, settings: Settings, store: Store, sim: Simulator) -> None:
+    def __init__(self, settings: Settings, store: Store, sim: Simulator | None = None) -> None:
         self.s = settings
         self.store = store
         self.sim = sim
@@ -31,6 +35,32 @@ class TelstraClient:
         self._token_expiry = 0.0
         self.responses: dict[str, dict] = {}
         self._http = httpx.AsyncClient(timeout=15.0)
+        self._na_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
+        self._last_summary: dict[str, str] = {}
+
+    async def outage_record(self, suburb: str, state: str, postcode: str) -> tuple[dict | None, str]:
+        """The Network Availability record the demo is built on: (current item, 'live' | 'replay').
+
+        Called before the simulator exists, so the offline answer comes straight from the
+        recorded sandbox response.
+        """
+        from .replay import replay
+        params = {"suburb": suburb, "state": state, "postcode": postcode}
+        path = f"{self.s.na_path}?{urlencode(params, quote_via=quote, safe='')}"
+        result = await self._call(
+            "Network Availability", "GET", self.s.api_base.rstrip("/") + path, path,
+            mock=lambda: replay.network_status(postcode),
+            summarise=lambda r: (f"{suburb} {postcode}: current {len(r.get('current') or [])} "
+                                 f"(the outage this demo is built on)"),
+        )
+        last = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
+        source = "live" if last.get("mode") == "live" else "replay"
+        items = [i for b in ("current", "near_future", "past") for i in (result.get(b) or [])]
+        return (items[0] if items else None), source
+
+    def _now_iso(self) -> str:
+        clock_now = self.sim.clock.now() if self.sim else datetime.now(MELBOURNE)
+        return clock_now.isoformat(timespec="seconds")
 
     @property
     def mode(self) -> str:
@@ -81,6 +111,7 @@ class TelstraClient:
         params: dict | None = None,
         body: dict | None = None,
         allow_partial: bool = False,
+        dedupe: str | None = None,
     ) -> dict:
         correlation_id = str(uuid.uuid4())
         started = time.perf_counter()
@@ -108,27 +139,36 @@ class TelstraClient:
                 if result.get("errors") and not partial:
                     raise RuntimeError("API returned validation errors")
                 mode = "live partial" if partial else "live"
-            except Exception as exc:  # noqa: BLE001 - any failure falls back to mock
+            except Exception as exc:  # noqa: BLE001 - any failure falls back to the recorded answer
                 result = mock()
-                mode = f"live failed ({type(exc).__name__}) - mock used"
+                mode = f"live failed ({type(exc).__name__}) - recorded answer used"
                 status = status if status >= 300 else 0
         else:
             result = mock()
+            mode = "replay"  # a recorded real sandbox answer (fixtures/sandbox.json)
             if self.s.mode == "live":
-                mode = "mock (missing credentials or sandbox URL)"
+                mode = "replay (missing credentials or sandbox URL)"
+        summary = summarise(result)
+        if dedupe and mode.startswith("replay"):
+            # Offline polling repeats the same recorded answer; log it only when it changes.
+            if self._last_summary.get(dedupe) == summary:
+                return result
+            self._last_summary[dedupe] = summary
         self.store.insert("api_log", {
-            "sim_ts": self.sim.clock.now().isoformat(timespec="seconds"),
+            "sim_ts": self._now_iso(),
             "api": api, "method": method, "path": display_path,
-            "status": status if mode != "mock" else (result.get("status") or 200),
+            "status": status if not mode.startswith("replay") else (result.get("status") or 200),
             "ms": int((time.perf_counter() - started) * 1000),
-            "correlation_id": correlation_id, "mode": mode, "summary": summarise(result),
+            "correlation_id": correlation_id, "mode": mode, "summary": summary,
+            "request": json.dumps(body or params or {}, separators=(",", ":"))[:2000],
+            "response": json.dumps(result, separators=(",", ":"))[:6000],
         })
         return result
 
     def log_proposed(self, api: str, path: str, summary: str) -> None:
         """Record a call to an API we propose Telstra adds (simulated in the demo)."""
         self.store.insert("api_log", {
-            "sim_ts": self.sim.clock.now().isoformat(timespec="seconds"),
+            "sim_ts": self._now_iso(),
             "api": api, "method": "POST", "path": path, "status": 202, "ms": 0,
             "correlation_id": str(uuid.uuid4()), "mode": "proposed API (simulated)", "summary": summary,
         })
@@ -144,13 +184,22 @@ class TelstraClient:
             return (f"{suburb} {postcode}: current {len(r.get('current') or [])}, "
                     f"past {len(r.get('past') or [])}, near future {len(r.get('near_future') or [])}")
 
+        key = (suburb.upper(), state.upper(), postcode)
+        cached = self._na_cache.get(key)
+        if self.s.live and demo_timeline and cached and time.monotonic() - cached[0] < NA_CACHE_SECONDS:
+            # The demo clock runs fast; don't hit the sandbox for every simulated poll.
+            return self.sim.rebase_network_status(cached[1], suburb, state, postcode)
         result = await self._call(
             "Network Availability", "GET", self.s.api_base.rstrip("/") + path, path,
             mock=lambda: self.sim.network_status(suburb, state, postcode),
-            summarise=summarise,
+            summarise=summarise, dedupe=f"NA {postcode}",
         )
-        if self.s.live and demo_timeline:
-            # This replaces buckets/timing with local scenario data, not just timestamps.
+        last = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
+        if demo_timeline and last.get("mode") == "live":  # only the demo loop's polls use the cache
+            self._na_cache[key] = (time.monotonic(), result)
+        if self.s.live and demo_timeline and self.sim and postcode == self.sim.outage["postcode"]:
+            # The sandbox's Footscray record is always "current": keep the record, but place it on
+            # the demo clock (current during the outage, past after it).
             result = self.sim.rebase_network_status(result, suburb, state, postcode)
             row = self.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
             if row and row["mode"] == "live":

@@ -1,16 +1,17 @@
-"""The demo world: a clock, one Telstra outage, alarms, and scripted people.
+"""The demo world: a clock, how each alarm behaves, and scripted people.
 
 Everything in this file is SIMULATED and labelled as such in the UI:
-- the outage timeline (the sandbox returns canned data, so times are re-based here),
-- the alarms and how each one behaves after the outage,
+- how each alarm behaves during and after the outage,
 - the alarm provider's monitoring feed (test signals),
-- family and operator replies when autopilot is on.
+- family and operator replies when autopilot is on,
+- the outage's move from "current" to "past" (the sandbox's Footscray record is always current).
 
-The Telstra calls themselves go through telstra.py, which uses the real sandbox in
-live mode and these mock answers otherwise.
+The outage itself comes from Telstra's Network Availability record (live or recorded), and
+offline Telstra answers are the recorded sandbox responses (replay.py).
 """
 from __future__ import annotations
 
+import asyncio
 import heapq
 import itertools
 import random
@@ -19,26 +20,11 @@ import uuid
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from . import geo
 from .config import MELBOURNE
+from .replay import replay
 
 if TYPE_CHECKING:  # pragma: no cover
     from .engine import Engine
-
-SCENARIO_START = datetime(2026, 11, 27, 4, 45, tzinfo=MELBOURNE)
-
-# Same area as the TDev sandbox's sample outage for Melbourne 3000.
-OUTAGE = {
-    "suburb": "MELBOURNE",
-    "state": "VIC",
-    "postcode": "3000",
-    "start": datetime(2026, 11, 27, 5, 0, tzinfo=MELBOURNE),
-    "end": datetime(2026, 11, 27, 7, 0, tzinfo=MELBOURNE),
-    "root_cause": "Telstra Network (Hardware/Software/Config)",
-    "is_planned": False,
-    "technology": "4G",
-    "affected_area": "MULTIPOLYGON(((144.96 -37.82,144.97 -37.82,144.97 -37.81,144.96 -37.81,144.96 -37.82)))",
-}
 
 
 def na_ts(dt: datetime) -> str:
@@ -88,26 +74,26 @@ Deliver = Callable[[dict], Awaitable[Any]]
 
 
 class Simulator:
-    def __init__(self, clock: SimClock, truth: dict[str, dict], devices: list[dict], seed: int = 11) -> None:
+    def __init__(self, clock: SimClock, truth: dict[str, dict], devices: list[dict], outage: dict,
+                 seed: int = 11) -> None:
         self.clock = clock
         self.truth = truth
+        self.outage = outage
         self.devices = {d["id"]: d for d in devices}
         self.by_msisdn = {d["msisdn"]: d["id"] for d in devices}
         self.rng = random.Random(seed)
         self.autopilot = True
+        self.manual: set[str] = set()  # devices a real person drives from a phone (no autopilot)
         self.engine: Engine | None = None
         self.deliver_loss: Deliver | None = None
         self.deliver_signal: Deliver | None = None
         self._queue: list[tuple[datetime, int, str, Callable[[], Awaitable[Any] | None]]] = []
         self._seq = itertools.count()
-        self.rings = geo.parse_wkt(OUTAGE["affected_area"])
-        for dev_id, t in truth.items():
+        self._twin_tasks: set[asyncio.Task] = set()
+        for t in truth.values():
             t.setdefault("online", True)
             t.setdefault("test_seq", 1)
-            t["in_outage"] = (
-                self.devices[dev_id]["carrier"] == "Telstra"
-                and geo.point_in_area(t["lat"], t["lon"], self.rings)
-            )
+            t.setdefault("battery", 0.9)
         self._schedule_scenario()
 
     # ------------------------------------------------------------------ queue
@@ -130,11 +116,11 @@ class Simulator:
 
     # --------------------------------------------------------------- scenario
     def _schedule_scenario(self) -> None:
-        start, end = OUTAGE["start"], OUTAGE["end"]
+        start, end = self.outage["start"], self.outage["end"]
         for dev_id, t in self.truth.items():
             profile = t["profile"]
             if profile == "away_unexplained":
-                # Ken's pendant drops while he is out, in a place with no listed outage.
+                # Ken's pendant drops while he is out in the city, where there is no outage.
                 self.at(start + timedelta(minutes=40), "Ken's pendant drops", lambda d=dev_id: self._go_offline(d, 2))
                 self.at(start + timedelta(minutes=88), "Ken's pendant reconnects",
                         lambda d=dev_id: self._reconnect(d, then_test_after=0.5))
@@ -145,7 +131,8 @@ class Simulator:
             reason = self.rng.choice([2, 2, 3, 7, 0, 4])
             if profile == "backup_ok":
                 # The SIM drops, but alerts keep getting through over Ethernet.
-                self.at(drop, "SIM drops (Ethernet backup keeps working)", lambda d=dev_id: self._go_offline(d, 2, keep_alerts=True))
+                self.at(drop, "SIM drops (Ethernet backup keeps working)",
+                        lambda d=dev_id: self._go_offline(d, 2, keep_alerts=True))
                 tick = start + timedelta(minutes=20)
                 while tick < end + timedelta(minutes=30):
                     self.at(tick, "Test over Ethernet", lambda d=dev_id: self._send(d, "test", route="ethernet"))
@@ -170,7 +157,7 @@ class Simulator:
         t = self.truth[dev_id]
         t["online"] = False
         t["keep_alerts"] = keep_alerts
-        if self.deliver_loss:
+        if self.deliver_loss and self.devices[dev_id]["carrier"] == "Telstra":
             await self.deliver_loss({
                 "msisdn": self.devices[dev_id]["msisdn"],
                 "eventTime": self.clock.now().isoformat(timespec="seconds"),
@@ -184,19 +171,19 @@ class Simulator:
         t["online"] = True
         if old_data:
             await self._send(dev_id, "data")
-        if then_test_after is not None:
+        if then_test_after is not None and dev_id not in self.manual:
             self.after(then_test_after, "Fresh test", lambda d=dev_id: self._send(d, "test"))
 
-    async def _send(self, dev_id: str, kind: str, route: str = "cellular") -> None:
+    async def _send(self, dev_id: str, kind: str, route: str = "cellular") -> dict | None:
         t = self.truth[dev_id]
         if route == "cellular" and not t["online"]:
-            return
+            return None
         if kind == "test":
             t["test_seq"] += 1
         dev = self.devices[dev_id]
         monitoring = self.engine.client_for_device(dev_id)["monitoring"] if self.engine else "centre"
         if self.deliver_signal:
-            await self.deliver_signal({
+            return await self.deliver_signal({
                 "msisdn": dev["msisdn"],
                 "kind": kind,                     # 'test' = fresh test; 'data' = old buffered upload
                 "seq": t["test_seq"],
@@ -204,6 +191,7 @@ class Simulator:
                 "route": route,                   # 'cellular' or 'ethernet'
                 "recipient": "family" if monitoring == "family" else "centre",
             })
+        return None
 
     # ------------------------------------------- actuators (what CheckBack can do)
     def network_nudge(self, dev_id: str) -> None:
@@ -235,9 +223,40 @@ class Simulator:
         t["online"] = False
         self.after(2, "Device restarts and reconnects", lambda d=dev_id: self._reconnect(d, then_test_after=1))
 
+    # ------------------------------------------------- phone twins (real people)
+    def twin_state(self, dev_id: str) -> dict:
+        t = self.truth[dev_id]
+        return {"online": t["online"], "battery": t["battery"], "test_seq": t["test_seq"],
+                "manual": dev_id in self.manual, "restarting": t.get("restarting", False)}
+
+    async def twin_restart(self, dev_id: str, seconds: float = 5.0) -> None:
+        """Someone holds the power button on the real phone acting as the pendant.
+
+        Uses real seconds, not demo time: a person is watching the phone, and it must work
+        even while the demo clock is paused for the live moment.
+        """
+        t = self.truth[dev_id]
+        t["online"] = False
+        t["restarting"] = True
+        works = t["profile"] != "broken"
+
+        async def back() -> None:
+            await asyncio.sleep(seconds)
+            t["restarting"] = False
+            if works:
+                t["online"] = True
+                if self.engine:
+                    self.engine.store.update("devices", "id", dev_id, {"connected": 1})
+        self._twin_tasks.add(task := asyncio.create_task(back()))
+        task.add_done_callback(self._twin_tasks.discard)
+
+    async def twin_test(self, dev_id: str) -> dict | None:
+        """The SOS / test button on the phone acting as the pendant."""
+        return await self._send(dev_id, "test")
+
     # --------------------------------------------- autopilot (scripted people)
     def on_guidance(self, case: dict, channel: str) -> None:
-        if not self.autopilot or not self.engine:
+        if not self.autopilot or not self.engine or case["device_id"] in self.manual:
             return
         eng, cid, dev_id = self.engine, case["id"], case["device_id"]
         if channel == "family_sms":
@@ -247,6 +266,7 @@ class Simulator:
             self.after(6, "Family restarts the alarm", family_did_restart)
         elif channel == "staff_call":
             self.after(3, "Operator reaches client", lambda: eng.case_action(cid, "call_reached", actor="Operator (autopilot)"))
+
             async def restart() -> None:
                 await eng.case_action(cid, "restart_done", actor="Operator (autopilot)")
             self.after(5, "Client restarts device", restart)
@@ -260,7 +280,7 @@ class Simulator:
             self.after(12, "Operator checks the test", check_result)
 
     def on_family_test(self, case: dict) -> None:
-        if not self.autopilot or not self.engine:
+        if not self.autopilot or not self.engine or case["device_id"] in self.manual:
             return
         eng, cid = self.engine, case["id"]
 
@@ -274,43 +294,38 @@ class Simulator:
             return
         eng, cid = self.engine, case["id"]
         self.after(3, "Operator calls carer", lambda: eng.case_action(
-            cid, "note", note="Called wife Pat: Ken is out in Carlton; she is texting him to check the pendant.",
+            cid, "note", note="Called his wife Pat: Ken is out in the city; she is calling him to check the pendant.",
             actor="Operator (autopilot)"))
 
-    # ------------------------------------------------- mock Telstra responses
-    def _now_ms(self) -> int:
-        return int(self.clock.now().timestamp() * 1000)
-
+    # ------------------------------------------- Telstra answers when offline
     def _outage_item(self, phase: str) -> dict:
-        start, end = OUTAGE["start"], OUTAGE["end"]
-        item = {
-            "state": OUTAGE["state"], "suburb": OUTAGE["suburb"], "postcode": OUTAGE["postcode"],
-            "start_timestamp": na_ts(start),
-            "end_timestamp": na_ts(end) if phase in ("past", "near_future", "far_future") else None,
-            "root_cause": OUTAGE["root_cause"],
-            "duration": int((end - start).total_seconds()),
-            "description": (
-                "Mobile services are now available." if phase == "past"
-                else "Customers may experience difficulties making and receiving calls or using data via their mobile service."
-            ),
-            "is_planned": OUTAGE["is_planned"],
-            "technology": OUTAGE["technology"],
-            "affected_area": OUTAGE["affected_area"],
+        o = self.outage
+        return {
+            "state": o["state"], "suburb": o["suburb"], "postcode": o["postcode"],
+            "start_timestamp": na_ts(o["start"]),
+            "end_timestamp": na_ts(o["end"]),
+            "root_cause": o["root_cause"],
+            "duration": int((o["end"] - o["start"]).total_seconds()),
+            "description": ("Mobile services are now available." if phase == "past" else o["description"]
+                            or "Customers may experience difficulties making and receiving calls or using data."),
+            "is_planned": o["is_planned"],
+            "technology": o["technology"],
+            "affected_area": o["affected_area"],
         }
-        return item
 
     def network_status(self, suburb: str, state: str, postcode: str) -> dict:
+        """Recorded sandbox answers, with the scenario outage placed on the demo clock."""
+        if postcode != self.outage["postcode"]:
+            return replay.network_status(postcode, today=self.outage["start"].date())
         resp: dict[str, Any] = {
-            "correlation-id": str(uuid.uuid4()), "status": 200, "timeStamp": self._now_ms(),
+            "correlation-id": str(uuid.uuid4()), "status": 200,
             "past": [], "current": [], "near_future": [], "far_future": [],
         }
-        if postcode != OUTAGE["postcode"] or suburb.upper() != OUTAGE["suburb"]:
-            return resp
-        now, start, end = self.clock.now(), OUTAGE["start"], OUTAGE["end"]
-        if now < start - timedelta(hours=24):
-            resp["far_future"].append(self._outage_item("far_future"))
-        elif now < start:
-            resp["near_future"].append(self._outage_item("near_future"))
+        now, start, end = self.clock.now(), self.outage["start"], self.outage["end"]
+        if now < start:
+            if self.outage["is_planned"]:
+                resp["near_future" if start - now <= timedelta(hours=24) else "far_future"].append(
+                    self._outage_item("near_future"))
         elif now < end:
             resp["current"].append(self._outage_item("current"))
         else:
@@ -318,57 +333,18 @@ class Simulator:
         return resp
 
     def rebase_network_status(self, live: dict, suburb: str, state: str, postcode: str) -> dict:
-        """Keep the live sandbox's outage area, but place it on the demo clock."""
+        """Live answer for the scenario postcode, placed on the demo clock (the record is kept)."""
+        if postcode != self.outage["postcode"]:
+            return live
         ours = self.network_status(suburb, state, postcode)
-        live_area = next(
-            (i.get("affected_area") for b in ("current", "past", "near_future", "far_future")
-             for i in (live.get(b) or []) if i.get("affected_area") and i.get("postcode") == postcode),
-            None,
-        )
-        for bucket in ("current", "past", "near_future", "far_future"):
-            for item in ours[bucket]:
-                if live_area:
-                    item["affected_area"] = live_area
         ours["correlation-id"] = live.get("correlation-id", ours["correlation-id"])
         return ours
 
     def loc_subscribe(self, msisdns: list[str], callback: str) -> dict:
-        return {
-            "correlation-id": str(uuid.uuid4()), "status": 201, "timeStamp": self._now_ms(),
-            "message": "successful",
-            "subscriptions": [
-                {"subscriptionId": str(uuid.uuid4()), "msisdn": m, "status": 201, "notificationDestination": callback}
-                for m in msisdns
-            ],
-            "errors": [],
-        }
-
-    def _truth_for_phone(self, phone: str) -> dict | None:
-        dev_id = self._dev_by_msisdn(phone.lstrip("+"))
-        return self.truth.get(dev_id) if dev_id else None
+        return replay.loc_subscribe(msisdns, callback)
 
     def location_verify(self, phone: str, lat: float, lon: float, radius: float) -> dict:
-        t = self._truth_for_phone(phone)
-        when = self.clock.now().isoformat(timespec="seconds")
-        if not t:
-            return {"verificationResult": "FALSE", "lastLocationTime": when}
-        # The network's estimate is an area about 300 m across.
-        d = geo.haversine_m(lat, lon, t["lat"], t["lon"])
-        if d + 150 <= radius:
-            return {"verificationResult": "TRUE", "lastLocationTime": when}
-        if d - 150 > radius:
-            return {"verificationResult": "FALSE", "lastLocationTime": when}
-        return {"verificationResult": "PARTIAL", "matchRate": 60, "lastLocationTime": when}
+        return replay.location_verify(phone, self.clock.now().isoformat(timespec="seconds"))
 
     def location_retrieve(self, phone: str) -> dict:
-        t = self._truth_for_phone(phone)
-        when = self.clock.now().isoformat(timespec="seconds")
-        lat, lon = (t["lat"], t["lon"]) if t else (-37.8136, 144.9631)
-        return {
-            "lastLocationTime": when,
-            "area": {
-                "areaType": "CIRCLE",
-                "center": {"latitude": round(lat + 0.0008, 5), "longitude": round(lon - 0.0006, 5)},
-                "radius": 400,
-            },
-        }
+        return replay.location_retrieve(phone, self.clock.now().isoformat(timespec="seconds"))

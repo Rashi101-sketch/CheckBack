@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from . import geo
 from .catalog import DEVICE_MODELS
 from .config import MELBOURNE, Settings
-from .sim import OUTAGE, SimClock, Simulator
+from .sim import SimClock, Simulator
 from .store import Store, dumps
 from .telstra import TelstraClient
 
@@ -42,23 +42,31 @@ AREA_CHECK_COOLDOWN = timedelta(minutes=2)
 OPEN = ("offline_explained", "offline_unexplained", "awaiting_test", "reconnected_test_pending", "needs_follow_up")
 
 STATUS_LABELS = {
-    "offline_explained": "Offline · outage ongoing",
-    "offline_unexplained": "Offline · unexplained",
-    "awaiting_test": "Awaiting test",
-    "reconnected_test_pending": "Reconnected · test pending",
-    "verified": "Verified",
-    "needs_follow_up": "Needs follow-up",
-    "closed": "Closed",
+    "offline_explained": "Offline: outage",
+    "offline_unexplained": "Silent: no outage here",
+    "awaiting_test": "Checking: waiting for a test",
+    "reconnected_test_pending": "Checking: back online, no test yet",
+    "verified": "Protected",
+    "needs_follow_up": "Needs a person",
+    "closed": "Protected (closed)",
+}
+
+# The five groups every screen uses.
+GROUP_OF = {
+    "offline_explained": "offline", "offline_unexplained": "urgent", "awaiting_test": "checking",
+    "reconnected_test_pending": "checking", "verified": "protected", "closed": "protected",
+    "needs_follow_up": "person",
 }
 
 RUNG_LABELS = {
-    "wait": "1 · Wait for it to come back",
-    "nudge": "2 · Network nudge",
-    "device_command": "3 · Device command",
-    "guided_restart": "4 · Guided restart",
-    "visit": "5 · Visit or replacement",
+    "wait": "Wait for it to come back",
+    "nudge": "Network nudge",
+    "device_command": "Command to the device",
+    "guided_restart": "Guided restart",
+    "visit": "Visit or replacement",
     "welfare_check": "Welfare check",
 }
+LADDER = ["wait", "nudge", "device_command", "guided_restart", "visit"]
 
 FIXED_BY = {
     None: "came back by itself",
@@ -266,7 +274,9 @@ class Engine:
         start = from_iso(outage["start_ts"])
         self.log("outage", f"Telstra reports a {kind} {outage['technology']} outage in {outage['suburb']} "
                            f"{outage['postcode']} since {start:%H:%M} ({outage['root_cause']}).")
-        rings = self.rings(outage)
+        # Location Verification needs a circle: cover Telstra's polygon if it sent one, otherwise the
+        # (approximate) postcode outline, otherwise 2 km around the suburb centre.
+        rings = self.rings(outage) or geo.approx_postcode_area(outage["postcode"])
         if rings:
             lat, lon, radius = geo.covering_circle(rings)
         else:
@@ -394,21 +404,24 @@ class Engine:
             # Where is it? Location Retrieval -> suburb -> is there a Telstra outage there?
             resp = await self.telstra.location_retrieve(dev["sandbox_msisdn"])
             area = resp.get("area") or {}
-            center = area.get("center") or {}
-            if not center:
-                lat, lon, radius = client["lat"], client["lon"], 1000
-            else:
-                lat, lon, radius = center["latitude"], center["longitude"], area.get("radius", 500)
+            found = geo.area_from_location(area)
+            lat, lon, radius = found or (client["lat"], client["lon"], 1000)
             sub = geo.nearest_suburb(lat, lon)
             self.extra_areas[sub["postcode"]] = sub
+            self.log("insight", f"Location Retrieval: {client['name']}'s pendant is near "
+                                f"{sub['suburb'].title()} (an area about {int(radius)} m across, not a point).",
+                     dev["id"], case_id)
             await self.check_area(sub["suburb"], sub["state"], sub["postcode"], force=True)
             for outage in self.current_outages():
                 rings = self.rings(outage)
-                if rings and geo.point_in_area(lat, lon, rings):
+                inside = (geo.point_in_area(lat, lon, rings) if rings
+                          else outage["postcode"] == sub["postcode"])
+                if inside:
                     self.set_case(case, status="offline_explained", outage_id=outage["id"], explained=1,
                                   next_action="Wait: there is a Telstra outage where the device is")
                     return
-            search = {"lat": lat, "lon": lon, "radius": radius, "suburb": sub["suburb"]}
+            search = {"lat": lat, "lon": lon, "radius": radius, "suburb": sub["suburb"],
+                      "polygon": [[p["latitude"], p["longitude"]] for p in area.get("boundary") or []] or None}
             self.log("decision", f"No Telstra outage near {sub['suburb'].title()}: {client['name']}'s silence is "
                                  f"unexplained, so a person checks on them now.", dev["id"], case_id)
             case = self.set_case(
@@ -736,26 +749,36 @@ class Engine:
             if v and r:
                 minutes.append(max(0.0, (v - r).total_seconds() / 60))
         api_calls = self.store.one("SELECT COUNT(*) AS n FROM api_log WHERE mode NOT LIKE 'proposed%'")
+        in_area = self.store.q("SELECT d.carrier FROM devices d JOIN clients c ON c.id = d.client_id "
+                               "WHERE c.postcode = ?", (outage["postcode"],))
+        not_visible = sum(1 for d in in_area if d["carrier"] != "Telstra")
+        area_clients = len(in_area)
+        protected = sum(1 for c in cases if c["status"] in ("verified", "closed"))
+        call_minutes = 10  # assumed average call to check one alarm (labelled as an assumption)
         return {
             "outage_id": outage["id"], "outage_state": outage["state_now"],
-            "potentially_affected": total, "verified_auto": auto, "fixed_remotely": remote,
-            "fixed_guided": guided, "needs_follow_up": follow, "still_open": open_now,
+            "potentially_affected": total, "protected": protected, "verified_auto": auto,
+            "fixed_remotely": remote, "fixed_guided": guided, "needs_follow_up": follow, "still_open": open_now,
             "people_needed": people, "median_minutes_to_verified": round(statistics.median(minutes), 1)
             if minutes else None,
+            "not_visible": not_visible, "clients_in_area": area_clients,
             "telstra_api_calls": api_calls["n"] if api_calls else 0,
+            "call_minutes_assumed": call_minutes,
             "three_ways": [
-                {"label": "Daily-test baseline", "signals": "Scenario assumes a daily check", "result": "Unknown",
-                 "detail": "This comparison assumes devices are checked at the next scheduled daily test.",
+                {"label": "Today", "signals": "The daily test", "result": "Unknown for up to a day",
+                 "detail": "Nobody knows which alarms are broken until each one misses its next daily test.",
                  "calls": None},
-                {"label": "+ Network Availability", "signals": "Outage area and end time",
-                 "result": "Slow", "detail": f"Call all {total} clients in the outage area to check their alarm.",
-                 "calls": total},
-                {"label": "+ Loss of Connectivity + fresh tests", "signals": "Which SIMs dropped, fresh tests, "
-                 "remote fixes",
-                 "result": ("Protected" if open_now == 0 else f"{total - open_now} of {total} confirmed")
-                 if total else "Waiting",
-                 "detail": f"{auto} verified automatically, {remote} fixed remotely, {guided} fixed with a "
-                           f"guided restart, {follow} assigned to support.", "calls": people},
+                {"label": "Outage data only", "signals": "Network Availability",
+                 "result": f"Call all {area_clients}",
+                 "detail": f"Call every client in {outage['suburb'].title()} {outage['postcode']} to ask if their "
+                           f"alarm works: about {round(area_clients * call_minutes / 60, 1)} staff-hours.",
+                 "calls": area_clients},
+                {"label": "CheckBack", "signals": "All four Telstra APIs + fresh tests + remote fixes",
+                 "result": (f"{protected} of {total} protected" if total else "Waiting"),
+                 "detail": f"{auto} proved themselves, {remote} fixed remotely, {guided} fixed by a guided "
+                           f"restart. {follow} still open, each with a named owner. {not_visible} on other "
+                           f"networks wait for their daily test.",
+                 "calls": people},
             ],
         }
 
@@ -764,20 +787,28 @@ class Engine:
                              "ELSE 0 END, priority DESC, id")
         for c in cases:
             c["status_label"] = STATUS_LABELS.get(c["status"], c["status"])
+            c["group"] = GROUP_OF.get(c["status"], "checking")
             c["rung_label"] = RUNG_LABELS.get(c["rung"] or "", "")
             c["priority_why"] = json.loads(c["priority_why"]) if c["priority_why"] else []
             c["search_area"] = json.loads(c["search_area"]) if c["search_area"] else None
             c["reason_text"] = reason_text(c["reason_code"]) if c["reason_code"] is not None else None
         outages = self.store.q("SELECT * FROM outages ORDER BY start_ts DESC")
         for o in outages:
-            o["rings"] = [[[lat, lon] for lon, lat in ring] for ring in self.rings(o)]
+            exact = self.rings(o)
+            o["rings"] = [[[lat, lon] for lon, lat in ring] for ring in (exact or geo.approx_postcode_area(o["postcode"]))]
+            o["area_is_approximate"] = not exact
             o["lv_circle"] = json.loads(o["lv_circle"]) if o["lv_circle"] else None
         lv = [{"outage_id": k[0], "device_id": k[1], **v} for k, v in self.lv.items()]
+        o = self.sim.outage
         return {
             "now": iso(self.clock.now()), "running": self.clock.running, "speed": self.clock.speed,
-            "mode": self.telstra.mode, "autopilot": self.sim.autopilot,
-            "scenario": {"outage_start": iso(OUTAGE["start"]), "outage_end": iso(OUTAGE["end"]),
+            "mode": self.telstra.mode, "autopilot": self.sim.autopilot, "manual": sorted(self.sim.manual),
+            "version": self.store.version,
+            "scenario": {"outage_start": iso(o["start"]), "outage_end": iso(o["end"]),
+                         "suburb": o["suburb"], "postcode": o["postcode"], "technology": o["technology"],
+                         "is_planned": o["is_planned"], "root_cause": o["root_cause"], "source": o["source"],
                          "next_sim_event": iso(self.sim.next_event_time())},
+            "ladder": [{"id": r, "label": RUNG_LABELS[r]} for r in LADDER],
             "outages": outages,
             "clients": self.store.q("SELECT * FROM clients ORDER BY id"),
             "devices": self.store.q("SELECT * FROM devices ORDER BY id"),

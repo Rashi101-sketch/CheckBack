@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 async def rehearse() -> dict:
     from app.main import World
-    from app.sim import OUTAGE
 
     world = World(direct_webhook=True)
     runs = []
@@ -24,23 +23,18 @@ async def rehearse() -> dict:
             if runs:
                 await world.telstra.aclose()
             await world.build()
-            until = OUTAGE["end"] + timedelta(minutes=90)
-            while world.clock.now() < until:
-                world.clock.jump_to(world.clock.now() + timedelta(seconds=30))
-                await world.sim.run_due()
-                await world.engine.tick()
-                await asyncio.sleep(0)
-            snapshot = world.engine.snapshot()
+            await world.fast_forward(world.outage["end"] + timedelta(minutes=90))
+            snapshot = world.snapshot()
             metrics = snapshot["metrics"]
             cases = {case["device_id"]: case for case in snapshot["cases"]}
-            assert metrics["potentially_affected"] == 26, metrics
-            assert metrics["still_open"] == 1 and metrics["people_needed"] == 7, metrics
+            assert metrics["potentially_affected"] == 47, metrics
+            assert metrics["still_open"] == 1 and metrics["people_needed"] == 6, metrics
             assert cases["D101"]["status"] == "verified"
             assert "family" in cases["D102"]["fixed_by"]
             assert cases["D103"]["owner"] == "Field support - R. Patel"
             runs.append(metrics)
         assert runs[0] == runs[1], "Reset changed the deterministic scenario results"
-        return {"mode": "mock", "runs": runs, "sandbox_verified": False,
+        return {"mode": "replay of recorded sandbox answers", "runs": runs, "sandbox_verified": False,
                 "recovery_actions": "simulated", "baseline": "call everyone in the affected area"}
     finally:
         await world.close()

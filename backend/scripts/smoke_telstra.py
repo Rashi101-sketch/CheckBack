@@ -9,9 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.catalog import build_demo_data
+from app.replay import replay
+from app.scenario import build_fleet, demo_start, outage_from_record
 from app.config import settings
-from app.sim import SCENARIO_START, SimClock, Simulator
+from app.sim import SimClock, Simulator
 from app.store import Store
 from app.telstra import TelstraClient
 
@@ -34,9 +35,10 @@ async def check(args: argparse.Namespace) -> int:
         print(json.dumps({"verified": False, "missing": missing}, indent=2))
         return 2
 
-    _, devices, truth = build_demo_data()
+    _, devices, truth = build_fleet()
+    outage = outage_from_record(replay.network_status("3011")["current"][0], "replay")
     store = Store(":memory:")
-    simulator = Simulator(SimClock(SCENARIO_START), truth, devices)
+    simulator = Simulator(SimClock(demo_start(outage)), truth, devices, outage)
     client = TelstraClient(settings, store, simulator)
     try:
         if args.api in ("all", "network"):

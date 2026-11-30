@@ -5,20 +5,23 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 import httpx
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .catalog import build_demo_data
+from .catalog import DEVICE_MODELS
 from .config import BASE_DIR, settings
-from .engine import Engine
-from .sim import OUTAGE, SCENARIO_START, SimClock, Simulator
+from .engine import Engine, iso
+from .realtime import hub
+from .replay import replay
+from .scenario import AREA, build_fleet, chapters, demo_start, outage_from_record
+from .sim import SimClock, Simulator
 from .store import Store
 from .telstra import TelstraClient
 from .security import SecurityBoundary
@@ -26,6 +29,7 @@ from .security import SecurityBoundary
 log = logging.getLogger("checkback")
 FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
 WEBHOOK_PATH = "/webhooks/loss-of-connectivity"
+PLACEHOLDER_CALLBACK = "https://example.com/notifications"  # the sandbox's own sample destination
 
 
 class World:
@@ -43,30 +47,78 @@ class World:
 
     async def build(self, speed: float = 120.0) -> None:
         self.store.reset()
-        clients, devices, truth = build_demo_data()
+        # 1. The outage this demo is built on: Telstra's own record for Footscray (live or recorded).
+        self.telstra = TelstraClient(settings, self.store)
+        record, source = await self.telstra.outage_record(AREA["suburb"], AREA["state"], AREA["postcode"])
+        if record is None:  # the sandbox changed its sample data: fall back to the recorded record
+            record, source = replay.network_status(AREA["postcode"])["current"][0], "replay"
+        self.outage = outage_from_record(record, source)
+        self.chapters = chapters(self.outage)
+        # 2. The provider's fleet (synthetic) and the simulated world around it.
+        clients, devices, truth = build_fleet()
         for c in clients:
             self.store.insert("clients", c)
         for d in devices:
             self.store.insert("devices", d)
-        self.clock = SimClock(SCENARIO_START, speed=speed)
-        self.sim = Simulator(self.clock, truth, devices)
-        self.telstra = TelstraClient(settings, self.store, self.sim)
+        self.clock = SimClock(demo_start(self.outage), speed=speed)
+        self.sim = Simulator(self.clock, truth, devices, self.outage)
+        self.telstra.sim = self.sim
         self.engine = Engine(self.store, self.clock, self.sim, self.telstra, settings)
         self.sim.engine = self.engine
         self.sim.deliver_loss = self.post_loss_event
         self.sim.deliver_signal = self.engine.on_device_signal
+        self.engine.log("outage", f"Demo built on Telstra's Network Availability record for "
+                                  f"{self.outage['suburb']} {self.outage['postcode']} "
+                                  f"({'live sandbox' if source == 'live' else 'recorded sandbox answer'}): "
+                                  f"{self.outage['technology']}, {self.outage['start']:%H:%M} to "
+                                  f"{self.outage['end']:%H:%M}.")
 
-        callback = settings.public_webhook_url or f"http://127.0.0.1:{settings.port}{WEBHOOK_PATH}"
+        # Telstra only accepts an https callback. Without a public one (a laptop demo), use the sandbox's
+        # own documented placeholder: the sandbox never posts events anyway, and we say so in the log.
+        public = settings.public_webhook_url.startswith("https://")
+        callback = settings.public_webhook_url if public else PLACEHOLDER_CALLBACK
         msisdns = [d["sandbox_msisdn"] for d in devices if d["carrier"] == "Telstra"]
         subscriptions = await self.telstra.loc_subscribe(msisdns, callback)
         created = len(subscriptions.get("subscriptions") or [])
         failed = len(subscriptions.get("errors") or [])
         subscription_log = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
-        self.engine.log("setup", f"Subscription result: {created} alarm SIMs accepted, {failed} errors "
-                                 f"[{subscription_log.get('mode', 'unknown')}]. "
-                                 f"(callback {WEBHOOK_PATH}). {len(devices) - len(msisdns)} alarm uses another "
-                                 f"network and is outside Telstra's view.")
+        self.engine.log("setup", f"Loss of Connectivity: {created} alarm SIMs subscribed, {failed} errors "
+                                 f"[{subscription_log.get('mode', 'unknown')}]"
+                                 f"{'' if public else ' (placeholder callback: no public HTTPS address yet)'}. "
+                                 f"{len(devices) - len(msisdns)} alarms use another network and are outside "
+                                 f"Telstra's view.")
         await self.engine.tick()
+
+    async def fast_forward(self, until, step_seconds: int = 30) -> None:
+        """Run the simulation quickly up to a moment (rehearsals, judge-mode chapters)."""
+        while self.clock.now() < until:
+            self.clock.jump_to(min(until, self.clock.now() + timedelta(seconds=step_seconds)))
+            await self.sim.run_due()
+            await self.engine.tick()
+            await asyncio.sleep(0)
+
+    def snapshot(self) -> dict:
+        snap = self.engine.snapshot()
+        snap["chapters"] = [{**c, "at": iso(c["at"])} for c in self.chapters]
+        snap["config"] = {"public_demo": settings.public_demo, "live_capable": settings.live}
+        return snap
+
+    def view(self, view: str, ident: str) -> dict:
+        """Small payloads for the phone screens; the full snapshot for everything else."""
+        if view in ("pendant", "family"):
+            dev = self.engine.device(ident)
+            if not dev:
+                return {"error": "unknown device"}
+            client = self.engine.client_for_device(ident)
+            case = self.store.one("SELECT * FROM cases WHERE device_id = ? ORDER BY id DESC LIMIT 1", (ident,))
+            base = {"view": view, "now": iso(self.clock.now()), "device": dev, "case": case,
+                    "twin": self.sim.twin_state(ident)}
+            if view == "pendant":
+                return {**base, "client": {"name": client.get("name"), "monitoring": client.get("monitoring")}}
+            messages = self.store.q("SELECT * FROM messages WHERE device_id = ? ORDER BY id", (ident,))
+            return {**base, "client": client, "messages": messages,
+                    "steps": DEVICE_MODELS[dev["model"]]["restart_steps"]}
+        return self.snapshot()
 
     async def post_loss_event(self, payload: dict) -> Any:
         """Internal synthetic event, distinct from a carrier-originated HTTP callback."""
@@ -87,6 +139,7 @@ async def runner() -> None:
                 if world.clock.running:
                     await world.sim.run_due()
                     await world.engine.tick()
+                await hub.maybe_push(world.store.version, world.clock.running, world.view)
         except Exception:  # noqa: BLE001 - keep the demo loop alive, but say what went wrong
             log.exception("simulation tick failed")
         await asyncio.sleep(0.25)
@@ -161,7 +214,65 @@ async def device_signal(signal: Signal) -> dict:
 @app.get("/api/state")
 async def state() -> dict:
     async with world.lock:
-        return world.engine.snapshot()
+        return world.snapshot()
+
+
+@app.websocket("/ws")
+async def live_updates(ws: WebSocket) -> None:
+    view = ws.query_params.get("view", "console")
+    ident = ws.query_params.get("id", "")
+    if view not in ("console", "pendant", "family") or len(ident) > 12:
+        await ws.close(code=1008)
+        return
+    if settings.operator_token and not settings.public_demo and view == "console":
+        if ws.query_params.get("key", "") != settings.operator_token:
+            await ws.close(code=1008)
+            return
+    await hub.connect(ws, view, ident)
+    async with world.lock:
+        await hub.send_one(ws, world.view)
+    try:
+        while True:
+            await ws.receive_text()  # the client only listens; this keeps the socket open
+    except WebSocketDisconnect:
+        hub.disconnect(ws)
+
+
+class Chapter(Input):
+    id: Literal["before", "outage", "ken", "restore", "recovery", "proof"]
+
+
+@app.post("/api/sim/chapter")
+async def go_to_chapter(body: Chapter) -> dict:
+    """Judge mode: put the demo at a story moment. Going back rebuilds the world and replays to it."""
+    async with world.lock:
+        target = next(c["at"] for c in world.chapters if c["id"] == body.id)
+        if target < world.clock.now():
+            speed_now, autopilot, manual = world.clock.speed, world.sim.autopilot, set(world.sim.manual)
+            await world.telstra.aclose()
+            await world.build(speed=speed_now)
+            world.sim.autopilot, world.sim.manual = autopilot, manual
+            target = next(c["at"] for c in world.chapters if c["id"] == body.id)
+        await world.fast_forward(target)
+        return {"chapter": body.id, "now": iso(world.clock.now())}
+
+
+@app.post("/api/telstra/live-check")
+async def live_check() -> dict:
+    """Call all four Telstra APIs now and return the real answers (for the API inspector)."""
+    if not settings.live:
+        raise HTTPException(409, "Live sandbox credentials are not configured on this server")
+    async with world.lock:
+        first = (world.store.one("SELECT COALESCE(MAX(id), 0) AS n FROM api_log") or {"n": 0})["n"]
+        t = world.telstra
+        await t.network_status(AREA["suburb"], AREA["state"], AREA["postcode"])
+        await t.network_status("Melbourne", "VIC", "3000")
+        await t.location_verify("61412345678", -37.8008, 144.8990, 2000)
+        await t.location_verify("61400002001", -37.8008, 144.8990, 2000)
+        await t.location_retrieve("61400002001")
+        await t.loc_subscribe(["61412345678"], settings.public_webhook_url or "https://example.com/notifications")
+        rows = world.store.q("SELECT * FROM api_log WHERE id > ? ORDER BY id", (first,))
+    return {"all_live": all(r["mode"] == "live" for r in rows), "calls": rows}
 
 
 class CaseAction(Input):
@@ -216,9 +327,9 @@ async def speed(body: Speed) -> dict:
 async def jump(body: Jump) -> dict:
     async with world.lock:
         if body.target == "outage_start":
-            world.clock.jump_to(OUTAGE["start"] - timedelta(minutes=1))
+            world.clock.jump_to(world.outage["start"] - timedelta(minutes=1))
         elif body.target == "outage_end":
-            world.clock.jump_to(OUTAGE["end"] - timedelta(minutes=1))
+            world.clock.jump_to(world.outage["end"] - timedelta(minutes=1))
         else:
             world.clock.jump_to(world.clock.now() + timedelta(minutes=body.minutes))
     return {"now": world.clock.now().isoformat(timespec="seconds")}
@@ -258,14 +369,9 @@ async def rehearse_demo() -> dict:
     async with world.lock:
         await world.telstra.aclose()
         await world.build(speed=240)
-        until = OUTAGE["end"] + timedelta(minutes=90)
-        while world.clock.now() < until:
-            world.clock.jump_to(world.clock.now() + timedelta(seconds=30))
-            await world.sim.run_due()
-            await world.engine.tick()
-            await asyncio.sleep(0)
+        await world.fast_forward(world.outage["end"] + timedelta(minutes=90))
         world.clock.pause()
-        return world.engine.snapshot()
+        return world.snapshot()
 
 
 # ------------------------------------------------------------------ frontend

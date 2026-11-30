@@ -6,7 +6,6 @@ import pytest
 from app import geo
 from app.engine import from_na, iso
 from app.main import World
-from app.sim import OUTAGE
 
 
 async def simulate(world: World, until, step_minutes: float = 0.5) -> None:
@@ -21,7 +20,7 @@ async def simulate(world: World, until, step_minutes: float = 0.5) -> None:
 async def run_scenario(minutes_after_end: int = 90) -> dict:
     world = World(direct_webhook=True)
     await world.build()
-    await simulate(world, OUTAGE["end"] + timedelta(minutes=minutes_after_end))
+    await simulate(world, world.outage["end"] + timedelta(minutes=minutes_after_end))
     snap = world.engine.snapshot()
     snap["all_apis"] = {r["api"] for r in world.store.q("SELECT DISTINCT api FROM api_log")}
     await world.close()
@@ -29,12 +28,21 @@ async def run_scenario(minutes_after_end: int = 90) -> dict:
 
 
 def test_wkt_and_point_in_area():
-    rings = geo.parse_wkt(OUTAGE["affected_area"])
-    assert len(rings) == 1 and len(rings[0]) == 5
-    assert geo.point_in_area(-37.815, 144.965, rings)
-    assert not geo.point_in_area(-37.800, 144.965, rings)
+    rings = geo.approx_postcode_area("3011")
+    assert len(rings) == 1 and len(rings[0]) >= 5
+    assert geo.point_in_area(-37.8008, 144.8990, rings)          # Footscray
+    assert not geo.point_in_area(-37.8136, 144.9631, rings)      # Melbourne CBD
     lat, lon, radius = geo.covering_circle(rings)
     assert radius >= 1000  # the sandbox rejects circles under 1 km
+
+
+def test_location_polygon_becomes_a_search_area():
+    area = {"areaType": "POLYGON", "boundary": [
+        {"latitude": -37.8106, "longitude": 144.9601}, {"latitude": -37.8106, "longitude": 144.9661},
+        {"latitude": -37.8166, "longitude": 144.9661}, {"latitude": -37.8166, "longitude": 144.9601}]}
+    lat, lon, radius = geo.area_from_location(area)
+    assert abs(lat + 37.8136) < 1e-6 and abs(lon - 144.9631) < 1e-6 and 300 < radius < 600
+    assert geo.nearest_suburb(lat, lon)["postcode"] == "3000"
 
 
 def test_network_availability_timestamp_format():
@@ -69,10 +77,14 @@ def test_full_outage_scenario():
     assert ken["status"] == "verified"
     # E: alerts kept getting through over Ethernet.
     assert rose["fixed_by"] == "backup route (Ethernet)"
-    # F: Optus SIM, invisible to Telstra, so no case.
+    # F: another network's SIM, invisible to Telstra, so no case (counted as "not visible").
     assert "D106" not in cases
+    # G: Location Verification PARTIAL at the edge: treated as possibly affected.
+    assert cases["D107"]["outage_id"] and cases["D107"]["status"] == "verified"
 
     m = snap["metrics"]
+    assert m["not_visible"] == 5 and m["clients_in_area"] == 53
+    assert m["three_ways"][1]["calls"] == 53 and m["three_ways"][2]["calls"] == m["people_needed"]
     assert m["still_open"] == 1
     assert m["fixed_remotely"] >= 2
     assert m["people_needed"] < m["potentially_affected"]
@@ -84,7 +96,7 @@ def test_old_data_does_not_verify():
     async def main():
         world = World(direct_webhook=True)
         await world.build()
-        await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+        await simulate(world, world.outage["start"] + timedelta(minutes=10))
         case = world.engine.open_case("D101")
         assert case and case["status"] == "offline_explained"
         await world.engine.on_device_signal({"msisdn": "61400000101", "kind": "data", "seq": 99})
@@ -104,14 +116,14 @@ def test_cellular_test_requires_timestamp_after_restore(timestamp):
         await world.build()
         world.sim.autopilot = False
         try:
-            await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+            await simulate(world, world.outage["start"] + timedelta(minutes=10))
             case = world.engine.open_case("D103")
-            world.clock.jump_to(OUTAGE["end"] + timedelta(minutes=1))
+            world.clock.jump_to(world.outage["end"] + timedelta(minutes=1))
             await world.engine.tick()
             times = {
-                "before_case": iso(OUTAGE["start"] - timedelta(minutes=1)),
-                "during_outage": iso(OUTAGE["start"] + timedelta(minutes=5)),
-                "at_restore": iso(OUTAGE["end"]),
+                "before_case": iso(world.outage["start"] - timedelta(minutes=1)),
+                "during_outage": iso(world.outage["start"] + timedelta(minutes=5)),
+                "at_restore": iso(world.outage["end"]),
                 "future": iso(world.clock.now() + timedelta(minutes=1)),
                 "missing": None,
                 "malformed": "not-a-timestamp",
@@ -139,11 +151,11 @@ def test_backup_requires_its_own_fresh_test_and_family_confirmation():
         await world.build()
         world.sim.autopilot = False
         try:
-            await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+            await simulate(world, world.outage["start"] + timedelta(minutes=10))
             case = world.engine.open_case("D102")
             payload = {"msisdn": "61400000102", "kind": "test", "seq": 99,
                        "route": "ethernet", "recipient": "family",
-                       "ts": iso(OUTAGE["start"] - timedelta(minutes=1))}
+                       "ts": iso(world.outage["start"] - timedelta(minutes=1))}
             await world.engine.on_device_signal(payload)
             assert world.engine.device("D102")["backup_status"] != "verified"
             result = await world.engine.case_action(case["id"], "family_confirmed")
@@ -169,7 +181,7 @@ def test_unexplained_test_checks_case_time_sequence_and_recipient():
         await world.build()
         world.sim.autopilot = False
         try:
-            await simulate(world, OUTAGE["start"] + timedelta(minutes=45))
+            await simulate(world, world.outage["start"] + timedelta(minutes=45))
             case = world.engine.open_case("D104")
             assert case and not case["outage_id"]
             payload = {"msisdn": "61400000104", "kind": "test", "seq": case["seq_at_open"] + 1,

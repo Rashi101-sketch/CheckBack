@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS clients (
     lat REAL, lon REAL,
     lives_alone INTEGER, risk TEXT,
     monitoring TEXT,              -- 'centre' (monitoring centre) or 'family'
-    contact_name TEXT, contact_phone TEXT
+    contact_name TEXT, contact_phone TEXT,
+    spotlight TEXT, story TEXT      -- demo story people (synthetic)
 );
 CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY,
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS api_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sim_ts TEXT, api TEXT, method TEXT, path TEXT, status INTEGER, ms INTEGER,
-    correlation_id TEXT, mode TEXT, summary TEXT
+    correlation_id TEXT, mode TEXT, summary TEXT,
+    request TEXT, response TEXT     -- bodies shown in the API inspector (no credentials)
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,6 +81,7 @@ TABLES = ["clients", "devices", "outages", "cases", "events", "api_log", "messag
 class Store:
     def __init__(self, path: str) -> None:
         self._lock = threading.RLock()
+        self.version = 0
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         # WAL + NORMAL sync: fast enough for many small writes, still safe on a crash.
@@ -89,6 +92,8 @@ class Store:
         for table, columns in {
             "devices": {"backup_test_at": "TEXT", "backup_test_seq": "INTEGER DEFAULT 0"},
             "cases": {"family_test_route": "TEXT"},
+            "clients": {"spotlight": "TEXT", "story": "TEXT"},
+            "api_log": {"request": "TEXT", "response": "TEXT"},
         }.items():
             existing = {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, definition in columns.items():
@@ -116,6 +121,7 @@ class Store:
         with self._lock:
             cur = self.conn.execute(sql, args)
             self.conn.commit()
+            self.version += 1  # lets the live-update hub push only when something changed
             return cur.lastrowid or 0
 
     def insert(self, table: str, row: dict[str, Any]) -> int:

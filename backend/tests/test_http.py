@@ -5,7 +5,6 @@ import httpx
 
 from app.engine import iso
 from app.main import app, world
-from app.sim import OUTAGE
 from test_checkback import simulate
 
 
@@ -16,12 +15,12 @@ def test_provider_feed_rejects_stale_test_and_reset_clears_cases(monkeypatch):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 assert (await client.get("/api/health")).status_code == 200
                 assert (await client.get("/pitch")).status_code == 200
-                await simulate(world, OUTAGE["start"] + timedelta(minutes=10))
+                await simulate(world, world.outage["start"] + timedelta(minutes=10))
                 case = world.engine.open_case("D103")
-                world.clock.jump_to(OUTAGE["end"] + timedelta(minutes=1))
+                world.clock.jump_to(world.outage["end"] + timedelta(minutes=1))
                 await world.engine.tick()
                 body = {"msisdn": "61400000103", "kind": "test", "seq": case["seq_at_open"] + 1,
-                        "ts": iso(OUTAGE["start"] + timedelta(minutes=5))}
+                        "ts": iso(world.outage["start"] + timedelta(minutes=5))}
                 response = await client.post("/api/device-signals", json=body)
                 assert response.status_code == 200 and not response.json()["verified"]
                 response = await client.post(f"/api/cases/{case['id']}/action", json={"action": "close"})
@@ -55,8 +54,8 @@ def test_judge_proof_point_routes_and_invalid_inputs():
                 response = await client.post("/api/sim/rehearse", json={})
                 assert response.status_code == 200
                 metrics = response.json()["metrics"]
-                assert metrics["potentially_affected"] == 26
-                assert metrics["still_open"] == 1 and metrics["people_needed"] == 7
+                assert metrics["potentially_affected"] == 47
+                assert metrics["still_open"] == 1 and metrics["people_needed"] == 6
                 assert response.json()["running"] is False
                 assert (await client.post("/api/sim/reset", json={})).status_code == 200
                 assert not (await client.get("/api/state")).json()["cases"]

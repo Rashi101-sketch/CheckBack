@@ -13,6 +13,12 @@ Ring = list[tuple[float, float]]  # (lon, lat)
 # Offline lookup used to turn a retrieved location area into a suburb/postcode,
 # so Network Availability can be asked about the place the device actually is.
 SUBURBS = [
+    {"suburb": "FOOTSCRAY", "state": "VIC", "postcode": "3011", "lat": -37.8008, "lon": 144.8990},
+    {"suburb": "WEST FOOTSCRAY", "state": "VIC", "postcode": "3012", "lat": -37.7976, "lon": 144.8778},
+    {"suburb": "YARRAVILLE", "state": "VIC", "postcode": "3013", "lat": -37.8170, "lon": 144.8890},
+    {"suburb": "MARIBYRNONG", "state": "VIC", "postcode": "3032", "lat": -37.7745, "lon": 144.8890},
+    {"suburb": "KENSINGTON", "state": "VIC", "postcode": "3031", "lat": -37.7940, "lon": 144.9300},
+    {"suburb": "BRAYBROOK", "state": "VIC", "postcode": "3019", "lat": -37.7870, "lon": 144.8550},
     {"suburb": "MELBOURNE", "state": "VIC", "postcode": "3000", "lat": -37.8136, "lon": 144.9631},
     {"suburb": "CARLTON", "state": "VIC", "postcode": "3053", "lat": -37.8001, "lon": 144.9671},
     {"suburb": "SOUTHBANK", "state": "VIC", "postcode": "3006", "lat": -37.8226, "lon": 144.9580},
@@ -88,3 +94,33 @@ def covering_circle(rings: list[Ring], min_radius_m: float = 1000.0) -> tuple[fl
 
 def nearest_suburb(lat: float, lon: float) -> dict:
     return min(SUBURBS, key=lambda s: haversine_m(lat, lon, s["lat"], s["lon"]))
+
+
+# Network Availability records in the sandbox carry no affected_area polygon, so the map
+# draws an APPROXIMATE postcode outline instead (hand-traced, illustrative only). Matching
+# alarms to an outage still uses the postcode itself, never this outline.
+APPROX_POSTCODE_AREAS = {
+    "3011": "POLYGON((144.8800 -37.7960,144.8850 -37.7905,144.8960 -37.7893,144.9050 -37.7900,"
+            "144.9120 -37.7985,144.9110 -37.8070,144.9035 -37.8135,144.8880 -37.8140,"
+            "144.8805 -37.8075,144.8800 -37.7960))",
+}
+
+
+def approx_postcode_area(postcode: str | None) -> list[Ring]:
+    return parse_wkt(APPROX_POSTCODE_AREAS.get(postcode or ""))
+
+
+def area_from_location(area: dict | None) -> tuple[float, float, float] | None:
+    """(lat, lon, radius_m) for a CAMARA location area: a CIRCLE or a POLYGON boundary."""
+    if not area:
+        return None
+    if area.get("areaType") == "POLYGON" and area.get("boundary"):
+        pts = [(p["latitude"], p["longitude"]) for p in area["boundary"]]
+        lat = sum(p[0] for p in pts) / len(pts)
+        lon = sum(p[1] for p in pts) / len(pts)
+        radius = max(haversine_m(lat, lon, p[0], p[1]) for p in pts)
+        return lat, lon, round(radius)
+    center = area.get("center") or {}
+    if "latitude" in center and "longitude" in center:
+        return center["latitude"], center["longitude"], float(area.get("radius") or 500)
+    return None

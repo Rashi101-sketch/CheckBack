@@ -12,7 +12,7 @@ from app.main import World
     ("verify", 200, {"verificationResult": "PARTIAL", "matchRate": 74}, "live"),
     ("retrieve", 200, {"area": {"areaType": "POLYGON", "boundary": []}}, "live"),
     ("verify", 200, {"status": 422, "code": "LOCATION_VERIFICATION.UNABLE_TO_LOCATE"},
-     "live failed (RuntimeError) - mock used"),
+     "live failed (RuntimeError) - recorded answer used"),
     ("subscribe", 207, {"status": 207, "subscriptions": [{"msisdn": "61412345678"}],
                         "errors": [{"status": 403, "msisdn": "61400000403"}]}, "live partial"),
     ("subscribe", 207, {"status": 207, "subscriptions": [],
@@ -80,7 +80,7 @@ def test_html_response_is_a_failure_and_demo_mapping_is_explicit():
 
 
 @pytest.mark.parametrize("status, expected_mode", [
-    (200, "live"), (503, "live failed (RuntimeError) - mock used"),
+    (200, "live"), (503, "live failed (RuntimeError) - recorded answer used"),
 ])
 def test_sandbox_log_distinguishes_live_responses_from_fallback(status, expected_mode):
     async def main():
@@ -173,7 +173,7 @@ def test_generated_token_is_used_without_an_oauth_request(status):
             await client.network_status("MELBOURNE", "VIC", "3000")
             assert len(requests) == 1
             row = world.store.one("SELECT * FROM api_log ORDER BY id DESC LIMIT 1")
-            assert row["mode"] == ("live" if status == 200 else "live failed (RuntimeError) - mock used")
+            assert row["mode"] == ("live" if status == 200 else "live failed (RuntimeError) - recorded answer used")
             assert row["status"] == status
             assert "sandbox-test-token" not in str(row)
         finally:
