@@ -32,12 +32,12 @@ class SecurityBoundary:
 
         async def secure_send(message):
             if message["type"] == "http.response.start":
-                script = "'self' 'unsafe-inline'" if path == "/pitch" else "'self'"
+                script = "'self'"  # no inline scripts anywhere (the pitch deck is part of the app now)
                 # Live updates use a WebSocket back to this same host only.
                 host = headers.get(b"host", b"").decode("latin1")
                 sockets = f" ws://{host} wss://{host}" if host and all(c.isalnum() or c in ".-:[]" for c in host) else ""
                 csp = (f"default-src 'self'; script-src {script}; style-src 'self' 'unsafe-inline'; "
-                       "img-src 'self' data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com; "
+                       "img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "
                        f"connect-src 'self'{sockets}; "
                        "font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
                        "form-action 'self'")

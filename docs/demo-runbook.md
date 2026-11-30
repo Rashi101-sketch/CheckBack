@@ -11,12 +11,12 @@
    - QR 2 with **phone B** → it becomes Sam, his daughter.
 
    Both pages say they are playing their role; the console's activity feed logs it.
-4. Open `http://127.0.0.1:8000/judge` in a full-screen window (F11). Arrow keys move through the story.
+4. Open `http://127.0.0.1:8000/story` in a full-screen window (F11). Arrow keys move through the story.
 5. Hosted backup: the Render link (if deployed) opened once to wake it up.
 
-If something goes wrong: the reset button in the console's timeline, or any `/judge?step=…` link, puts the demo back at a known moment. Every step can be shown again in the same way.
+If something goes wrong: the reset button in the console's timeline, or any `/story?step=…` link, puts the demo back at a known moment. Every step can be shown again in the same way.
 
-## The 3-minute story (judge mode)
+## The 3-minute story (story mode)
 
 | Step | Say (one or two sentences) | On screen |
 |---|---|---|

@@ -27,14 +27,14 @@ export function PhoneLinks({ deviceId, name, contact, family, manual }: { device
     <div>
       <div className="flex flex-wrap gap-4">
         {links.map((l) => (
-          <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="group flex w-[150px] flex-col items-center gap-1.5 rounded-xl p-2 text-center ring-1 ring-slate-200 hover:bg-slate-50">
+          <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="group flex w-[150px] flex-col items-center gap-1.5 rounded-xl p-2 text-center ring-1 ring-slate-200 hover:bg-slate-50 dark:ring-white/10 dark:hover:bg-white/5">
             <QRCodeSVG value={l.url} size={120} level="M" />
-            <span className="text-[12px] font-medium text-ink">{l.label}</span>
+            <span className="text-[12px] font-medium text-ink dark:text-white">{l.label}</span>
             {l.on && <span className="text-[10px] font-medium text-emerald-700">a phone is playing this</span>}
           </a>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500">
+      <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
         Scan with a phone{cfg.phones_on_lan ? " on the same Wi-Fi as this laptop" : ""}. The pendant page takes over this device from the
         simulation, so a person drives it for real.
       </p>

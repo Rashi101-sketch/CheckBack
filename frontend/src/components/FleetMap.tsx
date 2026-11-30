@@ -26,7 +26,7 @@ function buildIcon(hex: string, opts: { big: boolean; pulse: boolean; selected: 
     : "";
   const sel = opts.selected ? `box-shadow:0 0 0 3px #fff,0 0 0 5px ${hex};` : "box-shadow:0 0 0 2px #fff,0 1px 3px rgba(0,0,0,.35);";
   const label = opts.label
-    ? `<span class="absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap rounded bg-white/90 px-1 text-[10px] font-semibold text-slate-800 shadow-sm">${opts.label}</span>`
+    ? `<span class="absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap rounded bg-white/90 px-1 text-[10px] font-semibold text-slate-800 shadow-sm dark:bg-slate-900/90 dark:text-slate-100">${opts.label}</span>`
     : "";
   return L.divIcon({
     className: "",
@@ -75,10 +75,11 @@ function FlyTo({ target }: { target: [number, number] | null }) {
   return null;
 }
 
-export function FleetMap({ s, selectedCase, onSelectCase }: {
+export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
   s: Snapshot;
   selectedCase: number | null;
   onSelectCase: (id: number) => void;
+  minimal?: boolean; // embedded previews: no zoom buttons, no legend
 }) {
   const [tiles, setTiles] = useState(true);
   const views = useMemo(() => deviceGroups(s), [s]);
@@ -103,16 +104,19 @@ export function FleetMap({ s, selectedCase, onSelectCase }: {
   });
 
   return (
-    <div className="relative h-full overflow-hidden rounded-xl shadow-card ring-1 ring-slate-200/70">
-      <MapContainer center={FOOTSCRAY} zoom={14} zoomSnap={0.5} scrollWheelZoom className="h-full w-full bg-slate-100" attributionControl>
+    <div className="relative h-full overflow-hidden rounded-xl shadow-card ring-1 ring-slate-200/70 dark:ring-white/10">
+      <MapContainer center={FOOTSCRAY} zoom={14} zoomSnap={0.5} scrollWheelZoom={!minimal} zoomControl={!minimal} className="h-full w-full bg-slate-100 dark:bg-white/10" attributionControl>
         <KeepSized extra={extra} />
         <FlyTo target={target} />
         {tiles && (
           <TileLayer
             className="muted-tiles"
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            subdomains="abc"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            // OpenStreetMap's tile policy blocks requests without a Referer. The app sends none by default
+            // (security header), so tiles opt in to sending just this site's origin.
+            referrerPolicy="strict-origin-when-cross-origin"
+            maxZoom={19}
             eventHandlers={{ tileerror: () => setTiles(false) }}
           />
         )}
@@ -170,15 +174,15 @@ export function FleetMap({ s, selectedCase, onSelectCase }: {
           );
         })}
       </MapContainer>
-      <div className="pointer-events-none absolute bottom-2 left-2 z-[400] flex flex-wrap gap-1.5 rounded-lg bg-white/90 px-2 py-1.5 text-[11px] shadow-sm backdrop-blur">
+      {!minimal && <div className="pointer-events-none absolute bottom-2 left-2 z-[400] flex flex-wrap gap-1.5 rounded-lg bg-white/90 px-2 py-1.5 text-[11px] shadow-sm backdrop-blur dark:bg-slate-900/90">
         {(["protected", "checking", "person", "urgent", "offline", "hidden"] as const).map((g) => (
-          <span key={g} className="inline-flex items-center gap-1 text-slate-600">
+          <span key={g} className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
             <span className="h-2 w-2 rounded-full" style={{ background: GROUPS[g].hex }} /> {GROUPS[g].short}
           </span>
         ))}
-      </div>
+      </div>}
       {!tiles && (
-        <div className="absolute right-2 top-2 z-[400] rounded bg-white/90 px-2 py-1 text-[11px] text-slate-500 shadow-sm">Offline map: positions only</div>
+        <div className="absolute right-2 top-2 z-[400] rounded bg-white/90 px-2 py-1 text-[11px] text-slate-500 shadow-sm dark:bg-slate-900/90 dark:text-slate-400">Offline map: positions only</div>
       )}
     </div>
   );

@@ -14,7 +14,7 @@ export function Pipeline({ s }: { s: Snapshot }) {
   const phase = phaseOf(s);
   const lit = { before: 0, outage: 3, recovery: 5, settled: 5 }[phase];
   return (
-    <div className="flex items-stretch gap-1 overflow-x-auto rounded-xl bg-white p-1.5 shadow-card ring-1 ring-slate-200/70">
+    <div className="flex items-stretch gap-1 overflow-x-auto rounded-xl bg-white p-1.5 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
       {STAGES.map((st, i) => {
         const on = i < lit;
         const Icon = st.icon;
@@ -25,7 +25,7 @@ export function Pipeline({ s }: { s: Snapshot }) {
               title={st.hint}
               className={cx(
                 "flex min-w-[120px] flex-1 items-center gap-2 rounded-lg px-3 py-2 transition-colors duration-500",
-                on ? "bg-ink text-white" : "bg-slate-50 text-slate-400",
+                on ? "bg-ink text-white dark:bg-brand/15 dark:text-white dark:ring-1 dark:ring-brand/30" : "bg-slate-50 text-slate-400 dark:bg-white/5 dark:text-slate-500",
               )}
             >
               <Icon size={16} className={on ? "text-brand" : ""} />

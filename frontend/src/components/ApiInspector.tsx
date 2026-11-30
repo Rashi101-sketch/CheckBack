@@ -29,7 +29,7 @@ function Json({ text }: { text: string | null | undefined }) {
   } catch {
     /* show raw */
   }
-  return <pre className="max-h-64 overflow-auto rounded-md bg-ink p-2.5 text-[11px] leading-relaxed text-emerald-100">{pretty}</pre>;
+  return <pre className="max-h-64 overflow-auto rounded-md bg-ink p-2.5 text-[11px] leading-relaxed text-emerald-100 dark:bg-white dark:text-ink">{pretty}</pre>;
 }
 
 function CallRow({ r }: { r: ApiRow }) {
@@ -42,30 +42,30 @@ function CallRow({ r }: { r: ApiRow }) {
     setOpen(!open);
   };
   return (
-    <li className="rounded-lg border border-slate-200 bg-white">
+    <li className="rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900">
       <button onClick={toggle} className="flex w-full items-start gap-2 px-3 py-2 text-left">
         <ChevronRight size={14} className={cx("mt-0.5 shrink-0 text-slate-400 transition", open && "rotate-90")} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            <span className="font-semibold text-ink">{r.api}</span>
+            <span className="font-semibold text-ink dark:text-white">{r.api}</span>
             <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-semibold", badge.cls)}>{badge.label}</span>
-            <span className={cx("rounded px-1.5 py-0.5 font-mono text-[10px]", r.status >= 400 || r.status === 0 ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600")}>
+            <span className={cx("rounded px-1.5 py-0.5 font-mono text-[10px]", r.status >= 400 || r.status === 0 ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300")}>
               {r.status || "ERR"}
             </span>
             <span className="ml-auto text-[11px] tabular-nums text-slate-400">{hhmm(r.sim_ts)} · {r.ms} ms</span>
           </span>
-          <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500">{r.method} {r.path}</span>
-          <span className="mt-0.5 block text-[12px] text-slate-600">{r.summary}</span>
+          <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">{r.method} {r.path}</span>
+          <span className="mt-0.5 block text-[12px] text-slate-600 dark:text-slate-300">{r.summary}</span>
         </span>
       </button>
       {open && (
-        <div className="grid gap-2 border-t border-slate-100 p-3 text-[11px]">
+        <div className="grid gap-2 border-t border-slate-100 p-3 text-[11px] dark:border-white/5">
           <div>
-            <div className="mb-1 font-semibold text-slate-600">Request</div>
+            <div className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Request</div>
             <Json text={full ? full.request : "…"} />
           </div>
           <div>
-            <div className="mb-1 font-semibold text-slate-600">Response</div>
+            <div className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Response</div>
             <Json text={full ? full.response : "…"} />
           </div>
           <div className="text-slate-400">Correlation ID {r.correlation_id}. Tokens are never logged.</div>
@@ -98,32 +98,32 @@ export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void 
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex justify-end bg-ink/30 backdrop-blur-[1px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex justify-end bg-ink/30 backdrop-blur-[1px] dark:bg-black/50" onClick={onClose}>
       <aside onClick={(e) => e.stopPropagation()} className="flex h-full w-full max-w-[560px] animate-slideIn flex-col bg-slate-50 shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3">
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-slate-900">
           <PlugZap size={18} className="text-brand-dark" />
-          <h2 className="font-semibold text-ink">Telstra API inspector</h2>
-          <button onClick={onClose} className="ml-auto rounded-md p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close">
+          <h2 className="font-semibold text-ink dark:text-white">Telstra API inspector</h2>
+          <button onClick={onClose} className="ml-auto rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/10" aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        <div className="flex gap-1 border-b border-slate-200 bg-white px-3">
+        <div className="flex gap-1 border-b border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-slate-900">
           {(["calls", "proposed"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={cx("border-b-2 px-3 py-2 text-[13px] font-medium", tab === t ? "border-brand text-ink" : "border-transparent text-slate-500")}>
+            <button key={t} onClick={() => setTab(t)} className={cx("border-b-2 px-3 py-2 text-[13px] font-medium", tab === t ? "border-brand text-ink dark:text-white" : "border-transparent text-slate-500 dark:text-slate-400")}>
               {t === "calls" ? "Calls this demo made" : "APIs we propose"}
             </button>
           ))}
         </div>
         {tab === "calls" ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="space-y-2 border-b border-slate-200 bg-white p-3">
+            <div className="space-y-2 border-b border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900">
               <div className="grid grid-cols-2 gap-2">
                 {APIS.map((a) => (
-                  <button key={a} onClick={() => setFilter(filter === a ? "all" : a)} className={cx("rounded-lg border px-2.5 py-2 text-left transition", filter === a ? "border-ink bg-slate-50" : "border-slate-200 hover:bg-slate-50")}>
-                    <div className="flex items-center justify-between text-[12px] font-semibold text-ink">
-                      {a} <span className="tabular-nums text-slate-500">{counts[a] || 0}</span>
+                  <button key={a} onClick={() => setFilter(filter === a ? "all" : a)} className={cx("rounded-lg border px-2.5 py-2 text-left transition", filter === a ? "border-ink bg-slate-50 dark:bg-white/5" : "border-slate-200 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5")}>
+                    <div className="flex items-center justify-between text-[12px] font-semibold text-ink dark:text-white">
+                      {a} <span className="tabular-nums text-slate-500 dark:text-slate-400">{counts[a] || 0}</span>
                     </div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-500">{ROLE[a]}</div>
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">{ROLE[a]}</div>
                   </button>
                 ))}
               </div>
@@ -137,7 +137,7 @@ export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void 
                   {checking ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />} Run live check
                 </button>
                 {check && <span className={cx("text-[12px]", check.ok ? "text-emerald-700" : "text-amber-700")}>{check.text}</span>}
-                {!s.config.live_capable && !check && <span className="text-[12px] text-slate-500">Offline: showing recorded sandbox answers.</span>}
+                {!s.config.live_capable && !check && <span className="text-[12px] text-slate-500 dark:text-slate-400">Offline: showing recorded sandbox answers.</span>}
               </div>
             </div>
             <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
@@ -147,17 +147,17 @@ export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void 
           </div>
         ) : (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-            <p className="text-[13px] text-slate-600">
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">
               What CheckBack would do with five small additions to Telstra's APIs. The reconnect nudge runs in this demo as a
               <b> simulated proposed API</b>, labelled as such in the call list.
             </p>
             {PROPOSED.map((p) => (
-              <div key={p.name} className="rounded-lg border border-violet-200 bg-white p-3">
-                <div className="flex items-center gap-2 font-semibold text-ink">
+              <div key={p.name} className="rounded-lg border border-violet-200 bg-white p-3 dark:bg-slate-900">
+                <div className="flex items-center gap-2 font-semibold text-ink dark:text-white">
                   <Lightbulb size={15} className="text-violet-600" /> {p.name}
                 </div>
-                <div className="mt-1 text-[13px] text-slate-700">{p.ask}</div>
-                <div className="mt-1 text-[12px] text-slate-500">{p.why}</div>
+                <div className="mt-1 text-[13px] text-slate-700 dark:text-slate-200">{p.ask}</div>
+                <div className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">{p.why}</div>
               </div>
             ))}
           </div>

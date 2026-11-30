@@ -1,12 +1,12 @@
 import { Activity, Radio, Smartphone, Wifi, WifiOff } from "lucide-react";
-import { NavLink } from "react-router-dom";
-import { Brand } from "./Brand";
+import { Link, NavLink } from "react-router-dom";
+import { Brand, ThemeToggle } from "./Brand";
 import { cx, hhmm, phaseOf } from "../lib/format";
 import type { Snapshot } from "../lib/types";
 
 const NAV = [
   { to: "/console", label: "Console" },
-  { to: "/judge", label: "Judge mode" },
+  { to: "/story", label: "Story" },
   { to: "/proof", label: "Proof" },
   { to: "/report", label: "Report" },
 ];
@@ -21,22 +21,28 @@ export function TopBar({ s, connected, onInspector, onPhones }: { s: Snapshot | 
     settled: "Recovery complete",
   }[phase];
   const phaseCls = {
-    before: "bg-slate-700 text-slate-200",
-    outage: "bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/40",
-    recovery: "bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40",
-    settled: "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40",
+    before: "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300",
+    outage: "bg-urgent-soft text-urgent-ink",
+    recovery: "bg-checking-soft text-checking-ink",
+    settled: "bg-protected-soft text-protected-ink",
   }[phase];
+  const pill = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium";
   return (
-    <header className="bg-ink text-white">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
-        <Brand />
-        <nav className="flex items-center gap-1 text-sm">
+    <header className="sticky top-0 z-[700] border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-white/10 dark:bg-slate-950/80">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
+        <Link to="/" aria-label="CheckBack home"><Brand /></Link>
+        <nav className="flex items-center gap-0.5 text-sm">
           {NAV.map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               className={({ isActive }) =>
-                cx("rounded-md px-2.5 py-1.5 transition", isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white")
+                cx(
+                  "rounded-full px-3 py-1.5 transition",
+                  isActive
+                    ? "bg-ink text-white dark:bg-white dark:text-ink"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-ink dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white",
+                )
               }
             >
               {n.label}
@@ -45,38 +51,36 @@ export function TopBar({ s, connected, onInspector, onPhones }: { s: Snapshot | 
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
           {sc && (
-            <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium", phaseCls)}>
-              {phase === "outage" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />}
+            <span className={cx(pill, phaseCls)}>
+              {phase === "outage" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-urgent" />}
               {sc.suburb} {sc.postcode} · {sc.technology} · {phaseText}
             </span>
           )}
           {sc && (
             <span
-              title={sc.source === "live" ? "This outage record came from the Telstra sandbox just now" : "Recorded Telstra sandbox answer (offline replay)"}
-              className={cx(
-                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium",
-                s?.mode === "live" ? "bg-emerald-500/15 text-emerald-300" : "bg-sky-500/15 text-sky-200",
-              )}
+              title={s?.mode === "live" ? "Telstra answers come from the TDev sandbox right now" : "Recorded Telstra sandbox answers (offline replay)"}
+              className={cx(pill, s?.mode === "live" ? "bg-protected-soft text-protected-ink" : "bg-checking-soft text-checking-ink")}
             >
               <Radio size={12} /> {s?.mode === "live" ? "LIVE Telstra sandbox" : "Recorded sandbox"}
             </span>
           )}
           {onPhones && (
-            <button onClick={onPhones} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-medium text-slate-100 hover:bg-white/15">
+            <button onClick={onPhones} className={cx(pill, "text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10")}>
               <Smartphone size={12} /> Phones
             </button>
           )}
           {onInspector && (
-            <button onClick={onInspector} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-medium text-slate-100 hover:bg-white/15">
+            <button onClick={onInspector} className={cx(pill, "text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10")}>
               <Activity size={12} /> API inspector
             </button>
           )}
-          <span className="tabular-nums text-slate-300" title="Demo clock (Melbourne time)">
+          <span className="tabular-nums text-slate-500 dark:text-slate-400" title="Demo clock (Melbourne time)">
             {s ? `${new Date(s.now).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "Australia/Melbourne" })} · ${hhmm(s.now)}` : "–"}
           </span>
-          <span title={connected ? "Live updates connected" : "Reconnecting… (polling meanwhile)"} className={connected ? "text-emerald-400" : "text-amber-400"}>
+          <span title={connected ? "Live updates connected" : "Reconnecting… (polling meanwhile)"} className={connected ? "text-protected" : "text-person"}>
             {connected ? <Wifi size={14} /> : <WifiOff size={14} />}
           </span>
+          <ThemeToggle />
         </div>
       </div>
     </header>

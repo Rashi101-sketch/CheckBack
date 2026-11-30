@@ -14,7 +14,7 @@ Outage data tells you a suburb was hit, so you'd call everyone (53 here). Monito
 No. Most alarms reconnect on their own, and we wait 15 minutes first. Nudges only go to SIMs that are still detached, paced at a configurable rate (4 per minute in the demo), and they're a proposed API that Telstra would control. *Show:* a nudge line in the activity feed ("3 still queued at 4/min").
 
 **4. (Open APIs) Which API mattered most?**
-Location Verification, for Ken. Without it his silence looks like the outage, and he waits hours. With it, plus Retrieval and Network Availability, a person calls his wife straight away. *Show:* `/judge?step=ken`.
+Location Verification, for Ken. Without it his silence looks like the outage, and he waits hours. With it, plus Retrieval and Network Availability, a person calls his wife straight away. *Show:* `/story?step=ken`.
 
 **5. Privacy: you're locating older people?**
 Location Verification returns only in, out or partly in, never a position. Location Retrieval is used only when a silence isn't explained, and returns an area, not a point. Telstra only ever receives phone numbers and areas; names and risk flags stay with the provider. In a real deployment, consent sits in the provider's service terms.
@@ -50,5 +50,5 @@ A connector to the provider's test feed; a real SMS gateway; operator sign-in an
 - [ ] Two phones charged; one can be a hotspot. Run `.\start-demo.ps1 -Phones` on the hotspot if the venue Wi-Fi blocks devices from seeing each other.
 - [ ] Offline fallback ready: `.\start-demo.ps1` without internet (recorded answers, same story).
 - [ ] Backup: the demo video on the laptop **and** a USB stick; the hosted link opened once to wake it.
-- [ ] Tabs ready: `/pitch` (deck), `/judge`, `/console`. `?step=` links for any moment.
+- [ ] Tabs ready: `/pitch` (deck), `/story`, `/console`. `?step=` links for any moment.
 - [ ] Rehearsed twice end to end within 7 minutes, including the phone moment and the "Simulate it" fallback.

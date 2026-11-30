@@ -3,7 +3,7 @@ import type { EventRow } from "../lib/types";
 
 export function SourceChip({ source }: { source: string }) {
   return (
-    <span className={cx("inline-block shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ring-1", SOURCE_STYLE[source] || "bg-slate-50 text-slate-600 ring-slate-200")}>
+    <span className={cx("inline-block shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ring-1", SOURCE_STYLE[source] || "bg-slate-50 text-slate-600 ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10")}>
       {source}
     </span>
   );
@@ -12,10 +12,10 @@ export function SourceChip({ source }: { source: string }) {
 export function ActivityFeed({ events, onCase, limit = 40 }: { events: EventRow[]; onCase?: (id: number) => void; limit?: number }) {
   const rows = events.filter((e) => e.kind !== "status").slice(0, limit);
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-xl bg-white shadow-card ring-1 ring-slate-200/70">
-      <div className="flex items-baseline gap-2 border-b border-slate-100 px-4 py-3">
-        <h2 className="font-semibold text-ink">What's happening</h2>
-        <span className="text-xs text-slate-500">with the source of each line</span>
+    <div className="flex h-full min-h-0 flex-col rounded-xl bg-white shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
+      <div className="flex items-baseline gap-2 border-b border-slate-100 px-4 py-3 dark:border-white/5">
+        <h2 className="font-semibold text-ink dark:text-white">What's happening</h2>
+        <span className="text-xs text-slate-500 dark:text-slate-400">with the source of each line</span>
       </div>
       <ol className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         {rows.length === 0 && <li className="px-2 py-6 text-center text-sm text-slate-400">Quiet for now.</li>}
@@ -23,7 +23,7 @@ export function ActivityFeed({ events, onCase, limit = 40 }: { events: EventRow[
           <li key={e.id} className="flex animate-fadeUp gap-2.5 rounded-md px-2 py-1.5 text-[13px] hover:bg-slate-50">
             <span className="w-10 shrink-0 pt-0.5 text-[11px] tabular-nums text-slate-400">{hhmm(e.ts)}</span>
             <span className="min-w-0 flex-1">
-              <span className="text-slate-700">{e.text}</span>
+              <span className="text-slate-700 dark:text-slate-200">{e.text}</span>
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <SourceChip source={e.source} />
                 {e.case_id && onCase && (

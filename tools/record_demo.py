@@ -1,6 +1,6 @@
 """Record a captioned screen video of the CheckBack judge-mode story (draft demo video).
 
-It drives /judge in Microsoft Edge (Playwright, channel "msedge": no browser download), adds the
+It drives /story in Microsoft Edge (Playwright, channel "msedge": no browser download), adds the
 narration from docs/video-script.md as on-screen captions, records Sam's phone (/family/D102) at the
 same time, and shows it on screen during the live moment. Output: an MP4 (H.264).
 
@@ -111,16 +111,13 @@ def record(base: str, out: Path) -> None:
             page.keyboard.press("ArrowRight")
             settle(page, 1.0)
 
-        page.goto(base + "/judge?step=problem")
+        page.goto(base + "/story?step=problem")
         page.wait_for_selector("text=Call")
         step("After a mobile outage, the network comes back, but personal alarms don't always. "
              "The providers we spoke to call every customer to check.", 8)
         next_step()
         step("CheckBack makes every alarm prove it works, fixes what it can remotely, "
              "and gives every remaining case to a named person.", 7)
-        next_step()
-        step("One provider's alarms in Footscray, all checked in. Every person and alarm here is synthetic; "
-             "every Telstra answer is a real sandbox response.", 6)
         next_step()
         step("Telstra's Network Availability API reports an outage in Footscray 3011: the sandbox's own record. "
              "Loss of Connectivity shows exactly which alarm SIMs dropped.", 9)
@@ -152,7 +149,7 @@ def record(base: str, out: Path) -> None:
         page.get_by_role("button", name="Who is still unprotected, and why?").click()
         step("The Recovery Copilot answers from the same evidence and drafts messages. It can't send or close anything.", 8)
 
-        page.goto(base + "/judge?step=proof")
+        page.goto(base + "/story?step=proof")
         settle(page, 0.5)
         step("Same outage, three ways: unknown for a day; call all 53 clients; or six people, each named.", 10)
         next_step()

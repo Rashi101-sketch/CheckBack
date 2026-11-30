@@ -24,10 +24,10 @@ export default function Console() {
   const [toast, setToast] = useState<string | null>(null);
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100 lg:h-screen lg:overflow-hidden">
+    <div className="flex min-h-screen flex-col bg-paper lg:h-screen lg:overflow-hidden">
       <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} onPhones={() => setPhones(true)} />
       {!s ? (
-        <div className="grid flex-1 place-items-center text-sm text-slate-500">{error || "Connecting to CheckBack…"}</div>
+        <div className="grid flex-1 place-items-center text-sm text-slate-500 dark:text-slate-400">{error || "Connecting to CheckBack…"}</div>
       ) : (
         // Large screens: one fixed-height screen, each panel scrolls inside itself.
         <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto]">

@@ -11,7 +11,9 @@ After a mobile outage, providers told us they call every customer, because the n
 | Route | What it is |
 |---|---|
 | `/` | Landing page: the problem, how it works, what each API decides |
-| `/judge` | **Judge mode**: the 3-minute story (Problem → Idea → Demonstrate → Value → Scale) driving the live system. Arrow keys to move; `?step=ken` opens a moment directly |
+| `/story` | **Story mode**: the 3-minute demo as a story, Arthur's world on the left and what the network and CheckBack see on the right, driving the live system (Problem → Idea → Demonstrate → Value → Scale). Arrow keys; `?step=ken` opens a moment |
+| `/pitch` | Pitch deck (8 slides, N for notes, Ctrl+P for PDF) |
+| `/architecture` | Full-screen architecture diagram |
 | `/console` | Recovery console: map, priority queue, case evidence, Copilot, API inspector, phones |
 | `/proof` | Same outage, three ways |
 | `/report` | Outage report for the provider's manager, with CSV export |
@@ -53,7 +55,7 @@ cd ..
 .\start-demo.ps1 -Phones         # let phones on the same Wi-Fi open the pendant and family pages
 ```
 
-Open http://127.0.0.1:8000/judge. With Docker: `docker compose up --build -d`. Hosted: see [docs/deployment.md](docs/deployment.md) (Render blueprint in `render.yaml`).
+Open http://127.0.0.1:8000/story. Light theme by default; the moon button switches to dark (or add `?theme=dark`). With Docker: `docker compose up --build -d`. Hosted: see [docs/deployment.md](docs/deployment.md) (Render blueprint in `render.yaml`).
 
 **Keys** (never commit them; `backend/.env` is git-ignored):
 - `TELSTRA_CLIENT_ID` / `TELSTRA_CLIENT_SECRET`: the TDev sandbox API key. The server fetches its own tokens.
@@ -62,7 +64,7 @@ Open http://127.0.0.1:8000/judge. With Docker: `docker compose up --build -d`. H
 ## How it's built
 
 - **Backend** (`backend/app`): FastAPI. `telstra.py` (the four API adapters with an inspector log), `replay.py` (recorded sandbox answers), `scenario.py` (fleet and story), `engine.py` (Signal → Insight → Decision → Action → Verify, the recovery ladder, priority, owners, provenance), `sim.py` (device behaviour, people, phone twins), `copilot.py` (read-only tools, Claude or rules), `realtime.py` (WebSocket live updates).
-- **Frontend** (`frontend/src`): React + TypeScript + Tailwind, Leaflet maps, live updates over WebSocket with polling fallback.
+- **Frontend** (`frontend/src`): React + TypeScript + Tailwind (light and dark themes), Leaflet maps, live updates over WebSocket with polling fallback.
 - **Tests**: `cd backend; .\.venv\Scripts\python.exe -m pytest -q` (49 tests, including the full scenario, the phone-driven live moment and the Copilot). `scripts/rehearse.py` checks two runs give identical results. `scripts/smoke_telstra.py --api all ...` checks the live sandbox.
 
 ## More

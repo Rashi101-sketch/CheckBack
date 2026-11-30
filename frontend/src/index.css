@@ -2,16 +2,68 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme tokens (RGB triples). Light is the default; .dark on <html> switches. */
+:root {
+  --paper: 247 247 244;
+  --brand-dark: 4 120 87;
+  --brand-light: 209 250 229;
+  --protected-soft: 209 250 229;
+  --protected-ink: 6 95 70;
+  --checking-soft: 219 234 254;
+  --checking-ink: 30 64 175;
+  --person-soft: 254 243 199;
+  --person-ink: 146 64 14;
+  --urgent-soft: 254 226 226;
+  --urgent-ink: 153 27 27;
+  --offline-soft: 226 232 240;
+  --offline-ink: 51 65 85;
+  --hidden-soft: 237 233 254;
+  --hidden-ink: 91 33 182;
+  color-scheme: light;
+}
+.dark {
+  --paper: 7 15 24;
+  --brand-dark: 110 231 183;
+  --brand-light: 6 60 45;
+  --protected-soft: 6 60 45;
+  --protected-ink: 110 231 183;
+  --checking-soft: 23 37 84;
+  --checking-ink: 147 197 253;
+  --person-soft: 69 26 3;
+  --person-ink: 252 211 77;
+  --urgent-soft: 69 10 10;
+  --urgent-ink: 252 165 165;
+  --offline-soft: 30 41 59;
+  --offline-ink: 203 213 225;
+  --hidden-soft: 46 16 101;
+  --hidden-ink: 196 181 253;
+  color-scheme: dark;
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
   body {
-    @apply bg-slate-100 font-sans text-slate-800;
+    @apply bg-paper font-sans text-slate-800 dark:text-slate-200;
   }
   :focus-visible {
-    @apply outline-none ring-2 ring-brand ring-offset-2;
+    @apply outline-none ring-2 ring-brand ring-offset-2 ring-offset-paper;
+  }
+}
+
+@layer components {
+  .font-display {
+    font-family: "Instrument Serif", Georgia, serif;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+  .card {
+    @apply rounded-2xl bg-white shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10;
+  }
+  .eyebrow {
+    @apply text-[12px] font-semibold uppercase tracking-[0.14em] text-brand-dark;
   }
 }
 
@@ -22,12 +74,24 @@
 .leaflet-tooltip {
   @apply rounded-md border-0 px-2 py-1 text-[12px] text-slate-700 shadow-md;
 }
-/* Calm the street map so status colours stand out. */
+/* Calm the street map so status colours stand out; in dark mode, invert it into a night map. */
 .muted-tiles {
   filter: grayscale(0.85) brightness(1.06) contrast(0.88);
 }
+.dark .muted-tiles {
+  filter: invert(1) hue-rotate(180deg) grayscale(0.7) brightness(0.78) contrast(0.95);
+}
+.dark .leaflet-container {
+  background: #0b1520;
+}
 .leaflet-control-attribution {
   @apply text-[10px];
+}
+.dark .leaflet-control-attribution,
+.dark .leaflet-bar a {
+  background: rgba(15, 23, 42, 0.85) !important;
+  color: #cbd5e1 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -37,4 +101,11 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Pitch deck PDF: one 16:9 slide per page (Ctrl+P → Save as PDF). */
+@media print {
+  @page { size: 1280px 720px; margin: 0; }
+  html, body { background: rgb(var(--paper)); }
+  .break-after-page { break-after: page; }
 }
