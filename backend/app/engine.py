@@ -130,6 +130,15 @@ def normalise_msisdn(value: str | None) -> str:
     return digits
 
 
+def label_and_group(case: dict) -> tuple[str, str]:
+    """Plain-language status and colour group. Unexplained silence stays red until it's resolved."""
+    if case["status"] == "needs_follow_up" and not case["explained"]:
+        return "Silent: welfare check", "urgent"
+    if case["status"] == "verified" and (case.get("fixed_by") or "").startswith("backup route"):
+        return "Protected (backup route)", "protected"
+    return STATUS_LABELS.get(case["status"], case["status"]), GROUP_OF.get(case["status"], "checking")
+
+
 def source_of(kind: str, text: str, actor: str = "CheckBack") -> str:
     """Which signal or actor a history line came from (API provenance shown on every case)."""
     if text.startswith("Location Verification"):
@@ -516,7 +525,9 @@ class Engine:
         if route == "ethernet" and client["monitoring"] == "centre":
             self.log("signal", f"Fresh test from {client['name']} arrived over the Ethernet backup: alerts are "
                                f"getting through during the outage.", dev["id"], case["id"])
-            if case["status"] in ("awaiting_test", "reconnected_test_pending"):
+            # Alerts reach the centre over the backup route, so the client is protected even while
+            # the SIM is still down (during the outage or after it).
+            if case["status"] in ("offline_explained", "awaiting_test", "reconnected_test_pending"):
                 self._verify(case, "backup route (Ethernet)")
             return {"accepted": True}
         if client["monitoring"] == "family":
@@ -806,6 +817,19 @@ class Engine:
             ],
         }
 
+    def pipeline(self) -> dict:
+        """How many times each stage of Signal -> Insight -> Decision -> Action -> Verify has fired."""
+        rows = {r["kind"]: r["n"] for r in self.store.q("SELECT kind, COUNT(*) AS n FROM events GROUP BY kind")}
+        api = {r["api"]: r["n"] for r in self.store.q("SELECT api, COUNT(*) AS n FROM api_log GROUP BY api")}
+        return {
+            "signal": rows.get("signal", 0) + rows.get("outage", 0) + rows.get("recovery", 0),
+            "insight": rows.get("insight", 0),
+            "decision": rows.get("decision", 0) + rows.get("status", 0),
+            "action": rows.get("action", 0),
+            "verify": rows.get("verified", 0),
+            "api_calls": api,
+        }
+
     def not_visible(self) -> list[dict]:
         """Alarms on other networks in the outage area: Telstra can't see them, so they wait for the
         next daily test (assumed 02:00). This is the honest gap CheckBack shows a provider."""
@@ -831,8 +855,7 @@ class Engine:
         if not case:
             return None
         dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
-        case["status_label"] = STATUS_LABELS.get(case["status"], case["status"])
-        case["group"] = GROUP_OF.get(case["status"], "checking")
+        case["status_label"], case["group"] = label_and_group(case)
         case["priority_why"] = json.loads(case["priority_why"]) if case["priority_why"] else []
         case["search_area"] = json.loads(case["search_area"]) if case["search_area"] else None
         case["reason_text"] = reason_text(case["reason_code"]) if case["reason_code"] is not None else None
@@ -882,8 +905,7 @@ class Engine:
         cases = self.store.q("SELECT * FROM cases ORDER BY CASE WHEN status IN ('verified','closed') THEN 1 "
                              "ELSE 0 END, priority DESC, id")
         for c in cases:
-            c["status_label"] = STATUS_LABELS.get(c["status"], c["status"])
-            c["group"] = GROUP_OF.get(c["status"], "checking")
+            c["status_label"], c["group"] = label_and_group(c)
             c["rung_label"] = RUNG_LABELS.get(c["rung"] or "", "")
             c["priority_why"] = json.loads(c["priority_why"]) if c["priority_why"] else []
             c["search_area"] = json.loads(c["search_area"]) if c["search_area"] else None
@@ -914,6 +936,7 @@ class Engine:
             "api_log": self.store.q("SELECT * FROM api_log ORDER BY id DESC LIMIT 100"),
             "messages": self.store.q("SELECT * FROM messages ORDER BY id DESC LIMIT 80"),
             "metrics": self.metrics(),
+            "pipeline": self.pipeline(),
             "not_visible": self.not_visible(),
             "models": DEVICE_MODELS,
             "nudge_queue": len(self.nudge_queue), "nudge_rate": self.s.nudge_rate_per_min,

@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-slate-100 font-sans text-slate-800;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand ring-offset-2;
+  }
+}
+
+/* Leaflet: keep tooltips in the app's type and let pins sit above tiles. */
+.leaflet-container {
+  font: inherit;
+}
+.leaflet-tooltip {
+  @apply rounded-md border-0 px-2 py-1 text-[12px] text-slate-700 shadow-md;
+}
+/* Calm the street map so status colours stand out. */
+.muted-tiles {
+  filter: grayscale(0.85) brightness(1.06) contrast(0.88);
+}
+.leaflet-control-attribution {
+  @apply text-[10px];
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

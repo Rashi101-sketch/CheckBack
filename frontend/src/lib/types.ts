@@ -1,0 +1,234 @@
+export type Group = "protected" | "checking" | "person" | "urgent" | "offline" | "hidden" | "ok" | "outside";
+
+export interface Client {
+  id: string;
+  name: string;
+  age: number;
+  suburb: string;
+  state: string;
+  postcode: string;
+  lat: number;
+  lon: number;
+  lives_alone: number;
+  risk: "high" | "medium" | "low";
+  monitoring: "centre" | "family";
+  contact_name: string;
+  contact_phone: string;
+  spotlight: string | null;
+  story: string | null;
+}
+
+export interface Device {
+  id: string;
+  client_id: string;
+  msisdn: string;
+  sandbox_msisdn: string;
+  model: string;
+  kind: "home_unit" | "mobile_pendant";
+  carrier: string;
+  backup_route: string;
+  backup_status: string;
+  battery_hours: number;
+  connected: number;
+  last_seen: string | null;
+  last_test_at: string | null;
+  last_test_seq: number;
+}
+
+export interface SearchArea {
+  lat: number;
+  lon: number;
+  radius: number;
+  suburb: string;
+  polygon: [number, number][] | null;
+}
+
+export interface Case {
+  id: number;
+  device_id: string;
+  outage_id: string | null;
+  status: string;
+  status_label: string;
+  group: Group;
+  rung: string | null;
+  rung_label: string;
+  rung_started_at: string | null;
+  opened_at: string;
+  recovery_from: string | null;
+  reconnected_at: string | null;
+  verified_at: string | null;
+  explained: number;
+  reason_code: number | null;
+  reason_text: string | null;
+  owner: string | null;
+  next_action: string;
+  priority: number;
+  priority_why: [string, number][];
+  search_area: SearchArea | null;
+  fixed_by: string | null;
+  family_test_pending: number;
+  people_needed: number;
+}
+
+export interface Outage {
+  id: string;
+  suburb: string;
+  state: string;
+  postcode: string;
+  start_ts: string;
+  end_ts: string | null;
+  root_cause: string;
+  description: string;
+  is_planned: number;
+  technology: string;
+  state_now: "upcoming" | "current" | "ended";
+  rings: [number, number][][];
+  area_is_approximate: boolean;
+  lv_circle: { lat: number; lon: number; radius: number } | null;
+}
+
+export interface EventRow {
+  id: number;
+  ts: string;
+  kind: string;
+  device_id: string | null;
+  case_id: number | null;
+  text: string;
+  actor: string;
+  source: string;
+}
+
+export interface ApiRow {
+  id: number;
+  sim_ts: string;
+  api: string;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+  correlation_id: string;
+  mode: string;
+  summary: string;
+  request: string | null;
+  response: string | null;
+}
+
+export interface Message {
+  id: number;
+  ts: string;
+  direction: "in" | "out";
+  channel: string;
+  party: string;
+  device_id: string;
+  case_id: number;
+  body: string;
+}
+
+export interface ThreeWays {
+  label: string;
+  signals: string;
+  result: string;
+  detail: string;
+  calls: number | null;
+}
+
+export interface Metrics {
+  outage_id: string;
+  outage_state: string;
+  potentially_affected: number;
+  protected: number;
+  verified_auto: number;
+  fixed_remotely: number;
+  fixed_guided: number;
+  needs_follow_up: number;
+  still_open: number;
+  people_needed: number;
+  median_minutes_to_verified: number | null;
+  not_visible: number;
+  clients_in_area: number;
+  telstra_api_calls: number;
+  call_minutes_assumed: number;
+  three_ways: ThreeWays[];
+}
+
+export interface Chapter {
+  id: "before" | "outage" | "ken" | "restore" | "recovery" | "proof";
+  label: string;
+  at: string;
+  caption: string;
+}
+
+export interface NotVisible {
+  device_id: string;
+  carrier: string;
+  model: string;
+  client_id: string;
+  name: string;
+  age: number;
+  lat: number;
+  lon: number;
+  next_daily_test: string;
+  hours_unknown: number;
+}
+
+export interface Snapshot {
+  now: string;
+  running: boolean;
+  speed: number;
+  mode: "live" | "mock";
+  autopilot: boolean;
+  manual: string[];
+  version: number;
+  scenario: {
+    outage_start: string;
+    outage_end: string;
+    suburb: string;
+    postcode: string;
+    technology: string;
+    is_planned: boolean;
+    root_cause: string;
+    source: "live" | "replay";
+    next_sim_event: string | null;
+  };
+  ladder: { id: string; label: string }[];
+  outages: Outage[];
+  clients: Client[];
+  devices: Device[];
+  cases: Case[];
+  location_checks: { outage_id: string; device_id: string; verificationResult?: string; matchRate?: number }[];
+  events: EventRow[];
+  api_log: ApiRow[];
+  messages: Message[];
+  metrics: Metrics | null;
+  pipeline: { signal: number; insight: number; decision: number; action: number; verify: number; api_calls: Record<string, number> };
+  not_visible: NotVisible[];
+  chapters: Chapter[];
+  config: { public_demo: boolean; live_capable: boolean };
+  nudge_queue: number;
+  nudge_rate: number;
+}
+
+export interface LadderStep {
+  id: string;
+  label: string;
+  state: "done" | "now" | "next" | "n/a" | "not needed";
+}
+
+export interface CaseDetail {
+  case: Case;
+  device: Device;
+  client: Client;
+  ladder: LadderStep[];
+  model: {
+    name: string;
+    maker: string;
+    kind: string;
+    remote_command: string | null;
+    restart_steps: string[];
+    escalation: string[];
+    note: string;
+  };
+  location_checks: { outage_id: string; verificationResult?: string; matchRate?: number }[];
+  history: EventRow[];
+  messages: Message[];
+}

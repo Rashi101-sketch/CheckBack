@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { ActivityFeed } from "../components/ActivityFeed";
+import { ApiInspector } from "../components/ApiInspector";
+import { CaseDrawer } from "../components/CaseDrawer";
+import { Counters } from "../components/Counters";
+import { FleetMap } from "../components/FleetMap";
+import { Pipeline } from "../components/Pipeline";
+import { Queue } from "../components/Queue";
+import { Timeline } from "../components/Timeline";
+import { TopBar } from "../components/TopBar";
+import { Toast } from "../components/Toast";
+import { api } from "../lib/api";
+import { useLive } from "../lib/live";
+import type { Snapshot } from "../lib/types";
+
+export default function Console() {
+  const { data: s, connected, error } = useLive<Snapshot>("console", "", api.state);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [inspector, setInspector] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-100 lg:h-screen lg:overflow-hidden">
+      <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} />
+      {!s ? (
+        <div className="grid flex-1 place-items-center text-sm text-slate-500">{error || "Connecting to CheckBack…"}</div>
+      ) : (
+        // Large screens: one fixed-height screen, each panel scrolls inside itself.
+        <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto]">
+          <div className="lg:col-span-2">
+            <Pipeline s={s} />
+          </div>
+          <div className="lg:col-span-2">
+            <Counters s={s} />
+          </div>
+          <div className="h-[420px] min-w-0 lg:h-auto lg:min-h-0">
+            <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} />
+          </div>
+          <div className="h-[680px] min-w-0 lg:row-span-2 lg:h-auto lg:min-h-0">
+            <div className="grid h-full grid-cols-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+              <Queue s={s} selected={selected} onSelect={setSelected} />
+              <ActivityFeed events={s.events} onCase={setSelected} />
+            </div>
+          </div>
+          <div>
+            <Timeline s={s} onError={setToast} />
+          </div>
+        </main>
+      )}
+      {s && selected !== null && <CaseDrawer caseId={selected} s={s} onClose={() => setSelected(null)} onError={setToast} />}
+      {s && inspector && <ApiInspector s={s} onClose={() => setInspector(false)} />}
+      <Toast message={toast} onDone={() => setToast(null)} />
+    </div>
+  );
+}

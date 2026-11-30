@@ -1,0 +1,66 @@
+import type { CaseDetail, Snapshot } from "./types";
+
+const KEY = "checkback.operator";
+
+export function operatorKey(): string {
+  try {
+    return sessionStorage.getItem(KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setOperatorKey(value: string): void {
+  try {
+    sessionStorage.setItem(KEY, value);
+  } catch {
+    /* private mode: the key just isn't remembered */
+  }
+}
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  const key = operatorKey();
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(key ? { "X-CheckBack-Key": key } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Error("This workspace needs an access key.");
+    throw new Error(typeof detail.detail === "string" ? detail.detail : `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export type CaseActionName =
+  | "call_reached"
+  | "call_unreachable"
+  | "restart_done"
+  | "test_failed"
+  | "family_confirmed"
+  | "assign"
+  | "note"
+  | "close";
+
+export const api = {
+  state: () => call<Snapshot>("/api/state"),
+  caseDetail: (id: number) => call<CaseDetail>(`/api/cases/${id}`),
+  action: (id: number, action: CaseActionName, extra: { owner?: string; note?: string } = {}) =>
+    call<{ ok: boolean }>(`/api/cases/${id}/action`, { action, actor: "Operator (you)", ...extra }),
+  play: () => call("/api/sim/play", {}),
+  pause: () => call("/api/sim/pause", {}),
+  reset: () => call("/api/sim/reset", {}),
+  speed: (speed: number) => call("/api/sim/speed", { speed }),
+  autopilot: (on: boolean) => call("/api/sim/autopilot", { on }),
+  chapter: (id: string) => call<{ chapter: string; now: string }>("/api/sim/chapter", { id }),
+  liveCheck: () => call<{ all_live: boolean; calls: unknown[] }>("/api/telstra/live-check", {}),
+  twinRestart: (deviceId: string) => call(`/api/twin/${deviceId}/restart`, {}),
+  twinTest: (deviceId: string) => call(`/api/twin/${deviceId}/test`, {}),
+  twinClaim: (deviceId: string, on: boolean) => call(`/api/twin/${deviceId}/claim`, { on }),
+  familyReply: (deviceId: string, reply: "DONE" | "GOT IT") => call(`/api/twin/${deviceId}/family-reply`, { reply }),
+  approveFamilyText: (caseId: number) => call(`/api/cases/${caseId}/approve-text`, {}),
+};

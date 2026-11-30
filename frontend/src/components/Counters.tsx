@@ -1,0 +1,66 @@
+import { cx, deviceGroups, GROUPS, minutesBetween, duration, phaseOf } from "../lib/format";
+import type { Group, Snapshot } from "../lib/types";
+
+const ORDER: { g: Group; hint: string }[] = [
+  { g: "protected", hint: "A fresh test reached its recipient after service returned" },
+  { g: "checking", hint: "Being fixed automatically: waiting, nudging, or asking the device for a test" },
+  { g: "person", hint: "A named person is on it: a call, a family restart, or a visit" },
+  { g: "urgent", hint: "Silent where there is no outage: someone checks on them now" },
+  { g: "offline", hint: "Offline because of the Telstra outage: waiting for service to return" },
+  { g: "hidden", hint: "On another network: Telstra can't see these alarms, so they wait for the daily test" },
+];
+
+export function Counters({ s }: { s: Snapshot }) {
+  const views = [...deviceGroups(s).values()];
+  const counts = new Map<Group, number>();
+  for (const v of views) counts.set(v.group, (counts.get(v.group) || 0) + 1);
+  const phase = phaseOf(s);
+  const m = s.metrics;
+  const affected = m?.potentially_affected || 0;
+  const protectedN = m?.protected || 0;
+  const pct = affected ? Math.round((protectedN / affected) * 100) : 0;
+  const sinceRestore = phase === "recovery" || phase === "settled" ? minutesBetween(s.scenario.outage_end, s.now) : null;
+  const inArea = views.filter((v) => v.group !== "outside").length;
+
+  if (phase === "before") {
+    return (
+      <div className="flex flex-wrap items-center gap-4 rounded-xl bg-white px-5 py-4 shadow-card ring-1 ring-slate-200/70">
+        <div className="text-3xl font-semibold tabular-nums text-ink">{inArea}</div>
+        <div className="text-sm text-slate-600">
+          alarms in {s.scenario.suburb} {s.scenario.postcode}, all checked in.{" "}
+          <span className="text-slate-400">{s.devices.length - inArea} more in neighbouring suburbs.</span>
+        </div>
+        <div className="ml-auto text-xs text-slate-400">Waiting for a Telstra signal…</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl bg-white p-3 shadow-card ring-1 ring-slate-200/70">
+      <div className="grid grid-cols-3 gap-2 lg:grid-cols-6">
+        {ORDER.map(({ g, hint }) => {
+          const n = counts.get(g) || 0;
+          const style = GROUPS[g];
+          return (
+            <div key={g} title={hint} className={cx("rounded-lg px-3 py-2 transition", n ? style.bg : "bg-slate-50")}>
+              <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                <span className="h-2 w-2 rounded-full" style={{ background: style.hex }} />
+                {style.label}
+              </div>
+              <div className={cx("mt-0.5 text-2xl font-semibold tabular-nums", n ? style.text : "text-slate-300")}>{n}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex items-center gap-3 px-1">
+        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-protected transition-all duration-700" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="shrink-0 text-xs tabular-nums text-slate-600">
+          <span className="font-semibold text-protected-ink">{protectedN}</span> of {affected} affected alarms proven protected
+          {sinceRestore !== null && <span className="text-slate-400"> · {duration(sinceRestore)} since service returned</span>}
+        </div>
+      </div>
+    </div>
+  );
+}

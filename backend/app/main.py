@@ -387,7 +387,21 @@ async def rehearse_demo() -> dict:
 if FRONTEND_DIST.exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
-    @app.get("/")
-    @app.get("/console")
-    async def index() -> FileResponse:
+    @app.get("/favicon.svg", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        return FileResponse(FRONTEND_DIST / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/legacy", include_in_schema=False)
+    async def legacy() -> FileResponse:
+        """The first prototype's console, kept for comparison."""
+        return FileResponse(FRONTEND_DIST / "legacy.html")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/console", include_in_schema=False)
+    @app.get("/judge", include_in_schema=False)
+    @app.get("/proof", include_in_schema=False)
+    @app.get("/report", include_in_schema=False)
+    @app.get("/pendant/{device_id}", include_in_schema=False)
+    @app.get("/family/{device_id}", include_in_schema=False)
+    async def index(device_id: str | None = None) -> FileResponse:
         return FileResponse(FRONTEND_DIST / "index.html")
