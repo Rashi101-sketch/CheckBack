@@ -67,6 +67,7 @@ Open http://127.0.0.1:8000/judge. With Docker: `docker compose up --build -d`. H
 
 ## More
 
+- **Submission:** [D1850 submission pack](docs/submission-v3.md) · [architecture diagram](docs/submission/architecture-v3.png) · [two-page brief (PDF)](docs/submission/checkback-v3-brief.pdf) · [how the APIs drive decisions](docs/apis-and-signals-v3.md)
 - [v3 spec and wireframes](docs/v3-spec.md) · [Live API evidence](docs/evidence/live-2026-11-30/README.md) · [51-scenario sandbox audit](docs/api-audit-2026-11-29.md)
 - [Demo runbook](docs/demo-runbook.md) · [Pitch story](docs/pitch-story-v3.md) · [Video script](docs/video-script.md)
 - [Deployment](docs/deployment.md) · [Security](SECURITY.md)

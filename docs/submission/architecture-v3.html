@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CheckBack v3 architecture</title>
+<style>
+  @page { size: 1600px 900px; margin: 0; }
+  body { margin: 0; background: #ffffff; font-family: "Inter", "Segoe UI", Roboto, sans-serif; }
+  svg { display: block; }
+  .t { font-size: 15px; fill: #0B1B2B; font-weight: 600; }
+  .s { font-size: 12.5px; fill: #475569; }
+  .h { font-size: 13px; font-weight: 700; letter-spacing: .06em; fill: #64748B; }
+  .w { fill: #ffffff; }
+  .live { font-size: 11px; font-weight: 700; }
+</style>
+</head>
+<body>
+<svg width="1600" height="900" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="52" style="font-size:28px;font-weight:700;fill:#0B1B2B">CheckBack v3: Signal → Insight → Decision → Action → Verify</text>
+  <text x="40" y="80" class="s" style="font-size:15px">When the network comes back, every alarm must prove it works; every one that doesn't gets a named person.</text>
+
+  <!-- Column 1: Telstra -->
+  <text x="40" y="128" class="h">TELSTRA NETWORK APIs (TDev sandbox)</text>
+  <g>
+    <rect x="40" y="142" width="380" height="96" rx="12" fill="#ECFDF5" stroke="#10B981"/>
+    <text x="58" y="170" class="t">Network Availability</text>
+    <text x="58" y="192" class="s">Outage in Footscray 3011: start, restore, cause.</text>
+    <text x="58" y="210" class="s">No outage in Melbourne 3000 (Ken's location).</text>
+    <rect x="320" y="154" width="86" height="20" rx="10" fill="#059669"/><text x="331" y="168" class="live w">LIVE · 200</text>
+  </g>
+  <g>
+    <rect x="40" y="250" width="380" height="96" rx="12" fill="#ECFDF5" stroke="#10B981"/>
+    <text x="58" y="278" class="t">IoT Loss of Connectivity</text>
+    <text x="58" y="300" class="s">54 alarm SIMs subscribed. Loss events (sandbox sends</text>
+    <text x="58" y="318" class="s">none) are simulated in Telstra's documented format.</text>
+    <rect x="320" y="262" width="86" height="20" rx="10" fill="#059669"/><text x="331" y="276" class="live w">LIVE · 201</text>
+  </g>
+  <g>
+    <rect x="40" y="358" width="380" height="96" rx="12" fill="#ECFDF5" stroke="#10B981"/>
+    <text x="58" y="386" class="t">Location Verification (CAMARA)</text>
+    <text x="58" y="408" class="s">Is this pendant in the outage area? TRUE / FALSE /</text>
+    <text x="58" y="426" class="s">PARTIAL. Ken: FALSE, so his silence is unexplained.</text>
+    <rect x="320" y="370" width="86" height="20" rx="10" fill="#059669"/><text x="331" y="384" class="live w">LIVE · 200</text>
+  </g>
+  <g>
+    <rect x="40" y="466" width="380" height="96" rx="12" fill="#ECFDF5" stroke="#10B981"/>
+    <text x="58" y="494" class="t">Location Retrieval (CAMARA)</text>
+    <text x="58" y="516" class="s">Roughly where an unexplained pendant is (an area,</text>
+    <text x="58" y="534" class="s">not a point): Ken is near the CBD.</text>
+    <rect x="320" y="478" width="86" height="20" rx="10" fill="#059669"/><text x="331" y="492" class="live w">LIVE · 200</text>
+  </g>
+  <g>
+    <rect x="40" y="574" width="380" height="76" rx="12" fill="#F5F3FF" stroke="#7C3AED" stroke-dasharray="6 5"/>
+    <text x="58" y="602" class="t">Proposed: reconnect nudge</text>
+    <text x="58" y="624" class="s">Cisco Control Center "Cancel Location" as a paced API.</text>
+  </g>
+  <text x="40" y="684" class="s">Offline / on stage: the same answers replayed from</text>
+  <text x="40" y="702" class="s">recorded live responses (fixtures/sandbox.json).</text>
+
+  <!-- Column 2: CheckBack -->
+  <text x="500" y="128" class="h">CHECKBACK BACKEND (Python · FastAPI)</text>
+  <rect x="500" y="142" width="600" height="560" rx="16" fill="#0B1B2B"/>
+  <g>
+    <rect x="524" y="166" width="552" height="66" rx="10" fill="#13283D"/>
+    <text x="544" y="192" class="t w">Telstra adapters + API inspector</text>
+    <text x="544" y="214" class="s" style="fill:#94A3B8">OAuth client credentials · live first, recorded fallback · every call logged with its body</text>
+  </g>
+  <g>
+    <rect x="524" y="246" width="552" height="190" rx="10" fill="#13283D" stroke="#10B981"/>
+    <text x="544" y="272" class="t w">Recovery engine</text>
+    <text x="544" y="296" class="s" style="fill:#CBD5E1">Insight: is the silence explained by an outage? is the alarm really back?</text>
+    <text x="544" y="318" class="s" style="fill:#CBD5E1">Decision: recovery ladder + priority (lives alone, risk, no backup, time)</text>
+    <text x="544" y="340" class="s" style="fill:#CBD5E1">Action: wait → nudge → device command → guided restart → visit</text>
+    <text x="544" y="362" class="s" style="fill:#CBD5E1">Verify: only a fresh test after restore that reached its recipient</text>
+    <text x="544" y="384" class="s" style="fill:#CBD5E1">Owners for every open case · provenance on every history line</text>
+    <text x="544" y="412" class="s" style="fill:#6EE7B7">Mixed fleets: other networks shown as "not visible to Telstra"</text>
+  </g>
+  <g>
+    <rect x="524" y="450" width="268" height="104" rx="10" fill="#13283D" stroke="#C026D3"/>
+    <text x="544" y="476" class="t w">Recovery Copilot</text>
+    <text x="544" y="498" class="s" style="fill:#CBD5E1">Claude Opus 5.5 tool use</text>
+    <text x="544" y="518" class="s" style="fill:#CBD5E1">(rules when offline)</text>
+    <text x="544" y="538" class="s" style="fill:#F0ABFC">Read-only tools + drafts only</text>
+  </g>
+  <g>
+    <rect x="808" y="450" width="268" height="104" rx="10" fill="#13283D"/>
+    <text x="828" y="476" class="t w">Live updates</text>
+    <text x="828" y="498" class="s" style="fill:#CBD5E1">WebSocket per view:</text>
+    <text x="828" y="518" class="s" style="fill:#CBD5E1">console · pendant · family</text>
+    <text x="828" y="538" class="s" style="fill:#CBD5E1">(polling fallback)</text>
+  </g>
+  <g>
+    <rect x="524" y="568" width="552" height="110" rx="10" fill="#13283D"/>
+    <text x="544" y="594" class="t w">Scenario + simulation (labelled)</text>
+    <text x="544" y="616" class="s" style="fill:#CBD5E1">Synthetic provider fleet built on Telstra's own Footscray outage record ·</text>
+    <text x="544" y="638" class="s" style="fill:#CBD5E1">device behaviour · scripted people unless a real phone plays them ·</text>
+    <text x="544" y="660" class="s" style="fill:#CBD5E1">SQLite event log · deterministic chapters for judge mode</text>
+  </g>
+
+  <!-- Column 3: People -->
+  <text x="1180" y="128" class="h">PEOPLE</text>
+  <g>
+    <rect x="1180" y="142" width="380" height="96" rx="12" fill="#EFF6FF" stroke="#2563EB"/>
+    <text x="1198" y="170" class="t">Operator console</text>
+    <text x="1198" y="192" class="s">Map, priority queue, case evidence, approvals,</text>
+    <text x="1198" y="210" class="s">Copilot, API inspector. People approve actions.</text>
+  </g>
+  <g>
+    <rect x="1180" y="250" width="380" height="96" rx="12" fill="#FFFBEB" stroke="#D97706"/>
+    <text x="1198" y="278" class="t">Family phone (/family)</text>
+    <text x="1198" y="300" class="s">Approved restart steps by text · DONE ·</text>
+    <text x="1198" y="318" class="s">"I got the test" closes the loop.</text>
+  </g>
+  <g>
+    <rect x="1180" y="358" width="380" height="96" rx="12" fill="#F8FAFC" stroke="#64748B"/>
+    <text x="1198" y="386" class="t">Pendant twin (/pendant)</text>
+    <text x="1198" y="408" class="s">A real phone (or ESP32) plays the alarm:</text>
+    <text x="1198" y="426" class="s">restart and SOS/TEST, in real seconds.</text>
+  </g>
+  <g>
+    <rect x="1180" y="466" width="380" height="96" rx="12" fill="#ECFDF5" stroke="#059669"/>
+    <text x="1198" y="494" class="t">Provider manager (/report)</text>
+    <text x="1198" y="516" class="s">Time to protected, calls avoided, fixes by type,</text>
+    <text x="1198" y="534" class="s">models that get stuck, audit trail, CSV.</text>
+  </g>
+  <g>
+    <rect x="1180" y="574" width="380" height="76" rx="12" fill="#0B1B2B"/>
+    <text x="1198" y="602" class="t w">Judge mode (/judge)</text>
+    <text x="1198" y="624" class="s" style="fill:#94A3B8">The 3-minute story driving the live system.</text>
+  </g>
+
+  <!-- Arrows -->
+  <path d="M420 190 C 460 190, 470 199, 520 199" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#g)"/>
+  <path d="M420 298 C 460 298, 470 210, 520 205" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#g)"/>
+  <path d="M420 406 C 465 406, 470 214, 520 210" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#g)"/>
+  <path d="M420 514 C 470 514, 470 220, 520 218" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#g)"/>
+  <path d="M520 600 C 470 600, 460 612, 424 612" stroke="#7C3AED" stroke-width="2" stroke-dasharray="6 5" fill="none" marker-end="url(#a)"/>
+  <path d="M800 232 L800 244" stroke="#94A3B8" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M1100 190 L1176 190" stroke="#334155" stroke-width="2" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M1100 300 L1176 300" stroke="#334155" stroke-width="2" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M1100 406 L1176 406" stroke="#334155" stroke-width="2" fill="none" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M1100 514 L1176 514" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a)"/>
+  <path d="M1100 612 L1176 612" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#a)"/>
+
+  <!-- Footer -->
+  <rect x="40" y="740" width="1520" height="120" rx="14" fill="#F1F5F9"/>
+  <text x="64" y="772" class="t">What is real and what is simulated</text>
+  <text x="64" y="798" class="s">Real: all four Telstra APIs called from the CheckBack server (verified 30 Nov 2026); the outage record itself; location answers by sandbox test number.</text>
+  <text x="64" y="820" class="s">Simulated and labelled: the provider's clients and alarms, loss events (the sandbox never posts them), the outage ending, people's replies unless a phone plays them, the proposed nudge.</text>
+  <text x="64" y="842" class="s">Hosted demo: recorded sandbox answers only, ingestion off, rate-limited. Credentials stay on the server (.env), never in the browser or Git.</text>
+</svg>
+</body>
+</html>

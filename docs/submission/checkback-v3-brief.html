@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CheckBack v3 brief</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif; color: #1E293B; font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 2mm; color: #0B1B2B; letter-spacing: -.01em; }
+  h2 { font-size: 13pt; margin: 6mm 0 2mm; color: #0B1B2B; }
+  .lede { color: #475569; margin: 0 0 4mm; }
+  .tag { display: inline-block; background: #ECFDF5; color: #065F46; border-radius: 99px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0; font-size: 9.5pt; }
+  th { text-align: left; background: #0B1B2B; color: #fff; padding: 5px 6px; font-weight: 600; }
+  td { padding: 5px 6px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
+  td:first-child { font-weight: 600; color: #0B1B2B; width: 22%; }
+  table.outcomes td:first-child { width: 85%; font-weight: 500; }
+  ol, ul { margin: 1mm 0 0; padding-left: 5mm; }
+  li { margin: 1mm 0; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 3mm 0; }
+  .card { border: 1px solid #E2E8F0; border-radius: 3mm; padding: 3mm; }
+  .card.win { border: 2px solid #059669; background: #ECFDF5; }
+  .big { font-size: 20pt; font-weight: 700; color: #0B1B2B; line-height: 1.1; }
+  .small { color: #64748B; font-size: 8.5pt; }
+  .page { page-break-after: always; }
+  .foot { margin-top: 4mm; color: #64748B; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+<section class="page">
+  <span class="tag">Team NovaSync · Telstra IoT Fest 2026 · D1850</span>
+  <h1>CheckBack: how Telstra's APIs drive every decision</h1>
+  <p class="lede">When the network comes back, CheckBack makes sure every personal alarm does too, and that a named person is fixing the ones that don't. All four Telstra APIs were called from the CheckBack server against the TDev sandbox on 30 Nov 2026.</p>
+  <table>
+    <tr><th>Telstra API</th><th>Signal</th><th>Decision it drives</th><th>In the demo</th></tr>
+    <tr><td>Network Availability</td><td>Outage where, why, start, restore</td><td>Is a silence explained by an outage? When service returns, every affected alarm must prove it works</td><td>The sandbox's own Footscray 3011 record (live). No outage in Melbourne 3000</td></tr>
+    <tr><td>IoT Loss of Connectivity</td><td>Which alarm SIM dropped, reason code</td><td>Opens a case the moment an alarm drops; the reason shapes the first step</td><td>54 SIMs subscribed live (201). Loss events simulated in the documented format (the sandbox posts none)</td></tr>
+    <tr><td>Location Verification</td><td>Is this pendant in the outage area?</td><td>TRUE/PARTIAL: wait for restore. FALSE: not explained, a person acts now</td><td>Ken: FALSE</td></tr>
+    <tr><td>Location Retrieval</td><td>Rough area of a pendant</td><td>Re-check Network Availability there; give the welfare call a place to start</td><td>Ken: in the CBD, no outage there, so call his wife now</td></tr>
+    <tr><td>Proposed: reconnect nudge</td><td>Make a stuck SIM re-register</td><td>Ladder step 2, paced at 4 per minute to protect signalling</td><td>Simulated, labelled "Proposed API"</td></tr>
+  </table>
+  <h2>From signal to verified</h2>
+  <ol>
+    <li><b>Signal:</b> outage records, loss events, location answers and the provider's test feed. Every case line records its source.</li>
+    <li><b>Insight:</b> explained only if Telstra reports an outage where the alarm is; back only when a <b>fresh test sent after restore reached its recipient</b>.</li>
+    <li><b>Decision:</b> recovery ladder (wait → nudge → SMS command → guided restart → visit) and priority (risk, lives alone, no backup, time, unexplained).</li>
+    <li><b>Action:</b> paced nudges; approved restart steps by text to families or by operator call; an operator approves texts; every open case has a named owner.</li>
+    <li><b>Verify:</b> only the fresh-test rule closes a case. Alarms on other networks show as "not visible to Telstra".</li>
+  </ol>
+  <h2>Five APIs we'd ask Telstra for</h2>
+  <ul>
+    <li><b>Reconnect nudge</b> (Control Center Cancel Location, rate-limited) · <b>Back-online event</b> for Loss of Connectivity · <b>Settable detection time</b> for life-safety SIMs · <b>Outage webhooks</b> · <b>Outage polygons</b> on every record (the sandbox sends none today).</li>
+  </ul>
+  <p class="foot">Live-sandbox lessons handled in code: OAuth endpoint, required headers, %20 encoding, digits-only MSISDNs and https callbacks for Loss of Connectivity, and outage times that change per call (read at startup, never hard-coded).</p>
+</section>
+
+<section>
+  <h1>Use case, outcomes and impact</h1>
+  <p class="lede"><b>User:</b> the team leader at a personal-alarm monitoring centre, and families of self-monitored clients. <b>Payer:</b> the alarm provider. <b>Protected:</b> older people, often living alone.</p>
+  <h2>The problem we heard from providers</h2>
+  <ul>
+    <li>"After an outage we call every customer." (two providers)</li>
+    <li>"Customers have to restart the device; if it still doesn't work, we send someone." (monitoring-centre and self-monitored providers)</li>
+    <li>"We have our own monitoring, but not on Telstra." (a provider with a mixed fleet)</li>
+  </ul>
+  <h2>Same outage, three ways (demo run)</h2>
+  <div class="grid">
+    <div class="card"><div class="small">TODAY</div><div class="big">Unknown</div><div>for up to a day, until each alarm misses its daily test</div></div>
+    <div class="card"><div class="small">OUTAGE DATA ONLY</div><div class="big">53 calls</div><div>every client in Footscray 3011; ≈8.8 staff-hours*</div></div>
+    <div class="card win"><div class="small">CHECKBACK</div><div class="big">6 people</div><div>46 of 47 affected alarms proven protected; median 8 min after restore</div></div>
+  </div>
+  <table class="outcomes">
+    <tr><th>How the 47 affected alarms were protected</th><th>Alarms</th></tr>
+    <tr><td>Proved themselves with a fresh test (incl. 1 Ethernet backup)</td><td>27</td></tr>
+    <tr><td>Fixed remotely (network nudge or SMS command)</td><td>14</td></tr>
+    <tr><td>Fixed by a guided restart (family text or operator call)</td><td>5</td></tr>
+    <tr><td>Still open, with a named owner (field support)</td><td>1</td></tr>
+  </table>
+  <h2>Why it matters</h2>
+  <ul>
+    <li>A silently failed alarm can go unnoticed for up to a day. CheckBack closes that gap in minutes and spends staff time only where it's needed.</li>
+    <li>For Telstra: four network APIs on every outage, and a reason for life-safety fleets to choose Telstra SIMs, because only there is recovery proven in minutes.</li>
+  </ul>
+  <h2>Pilot</h2>
+  <p>One Victorian monitoring provider, three postcodes, three months, running beside their current process (nothing switched off). Measure time from restore to all-protected, calls avoided and visits avoided.</p>
+  <p class="foot">* Assumes 10 minutes per check-in call. Said openly: clients, alarms, loss events, the outage ending and people's replies are simulated (or played by real phones in the live demo); the nudge is a proposed API; restart steps are examples a provider would replace. Outcome numbers come from one deterministic demo run on the Telstra sandbox's real outage record.</p>
+</section>
+</body>
+</html>
