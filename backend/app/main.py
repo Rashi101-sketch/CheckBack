@@ -95,11 +95,15 @@ class World:
 
     async def fast_forward(self, until, step_seconds: int = 30) -> None:
         """Run the simulation quickly up to a moment (rehearsals, judge-mode chapters)."""
-        while self.clock.now() < until:
-            self.clock.jump_to(min(until, self.clock.now() + timedelta(seconds=step_seconds)))
-            await self.sim.run_due()
-            await self.engine.tick()
-            await asyncio.sleep(0)
+        self.telstra.fast_forwarding = True
+        try:
+            while self.clock.now() < until:
+                self.clock.jump_to(min(until, self.clock.now() + timedelta(seconds=step_seconds)))
+                await self.sim.run_due()
+                await self.engine.tick()
+                await asyncio.sleep(0)
+        finally:
+            self.telstra.fast_forwarding = False
 
     def snapshot(self) -> dict:
         snap = self.engine.snapshot()

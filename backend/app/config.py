@@ -5,6 +5,7 @@ Telstra credentials and generated access tokens remain on the server.
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -66,7 +67,8 @@ class Settings:
     public_webhook_url: str = os.getenv("PUBLIC_WEBHOOK_URL", "")
 
     port: int = _int("PORT", 8000)
-    db_path: str = os.getenv("CHECKBACK_DB", str(BASE_DIR / "checkback.db"))
+    # The demo database is disposable: keep it in the system temp folder, never in the project folder.
+    db_path: str = os.getenv("CHECKBACK_DB", str(Path(tempfile.gettempdir()) / "checkback-demo.db"))
 
     # How many network nudges per simulated minute (protects network signalling).
     nudge_rate_per_min: int = _int("NUDGE_RATE_PER_MIN", 4)

@@ -37,6 +37,9 @@ class TelstraClient:
         self._http = httpx.AsyncClient(timeout=15.0)
         self._na_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
         self._last_summary: dict[str, str] = {}
+        # While the demo jumps hours ahead (judge chapters, rehearsals), reuse live outage answers instead of
+        # re-asking the sandbox hundreds of times: the scenario timeline is placed on the demo clock anyway.
+        self.fast_forwarding = False
 
     async def outage_record(self, suburb: str, state: str, postcode: str) -> tuple[dict | None, str]:
         """The Network Availability record the demo is built on: (current item, 'live' | 'replay').
@@ -186,7 +189,8 @@ class TelstraClient:
 
         key = (suburb.upper(), state.upper(), postcode)
         cached = self._na_cache.get(key)
-        if self.s.live and demo_timeline and cached and time.monotonic() - cached[0] < NA_CACHE_SECONDS:
+        fresh_enough = cached and (self.fast_forwarding or time.monotonic() - cached[0] < NA_CACHE_SECONDS)
+        if self.s.live and demo_timeline and fresh_enough:
             # The demo clock runs fast; don't hit the sandbox for every simulated poll.
             return self.sim.rebase_network_status(cached[1], suburb, state, postcode)
         result = await self._call(

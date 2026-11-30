@@ -247,9 +247,11 @@ export default function Judge() {
         </ol>
         <div className="flex items-center gap-2 text-sm text-slate-400">
           {s && <span className="tabular-nums">{hhmm(s.now)}</span>}
-          <span className={cx("rounded-full px-2 py-0.5 text-[11px]", s?.mode === "live" ? "bg-emerald-500/20 text-emerald-300" : "bg-sky-500/20 text-sky-200")}>
-            {s?.mode === "live" ? "LIVE sandbox" : "Recorded sandbox"}
-          </span>
+          {s && (
+            <span className={cx("rounded-full px-2 py-0.5 text-[11px]", s.mode === "live" ? "bg-emerald-500/20 text-emerald-300" : "bg-sky-500/20 text-sky-200")}>
+              {s.mode === "live" ? "LIVE sandbox" : "Recorded sandbox"}
+            </span>
+          )}
         </div>
       </header>
 

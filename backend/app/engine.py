@@ -322,7 +322,7 @@ class Engine:
             "SELECT d.* FROM devices d JOIN clients c ON c.id = d.client_id "
             "WHERE d.carrier = 'Telstra' AND d.kind = 'mobile_pendant' AND c.postcode = ?",
             (outage["postcode"],))
-        sem = asyncio.Semaphore(5)
+        sem = asyncio.Semaphore(10)  # 37 pendants: about 4 s against the live sandbox
 
         async def verify(dev: dict) -> None:
             async with sem:
