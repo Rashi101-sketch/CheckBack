@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS cases (
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts TEXT, kind TEXT, device_id TEXT, case_id INTEGER, text TEXT, actor TEXT
+    ts TEXT, kind TEXT, device_id TEXT, case_id INTEGER, text TEXT, actor TEXT,
+    source TEXT                   -- which API, feed or person the line came from
 );
 CREATE TABLE IF NOT EXISTS api_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +95,7 @@ class Store:
             "cases": {"family_test_route": "TEXT"},
             "clients": {"spotlight": "TEXT", "story": "TEXT"},
             "api_log": {"request": "TEXT", "response": "TEXT"},
+            "events": {"source": "TEXT"},
         }.items():
             existing = {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, definition in columns.items():

@@ -130,6 +130,29 @@ def normalise_msisdn(value: str | None) -> str:
     return digits
 
 
+def source_of(kind: str, text: str, actor: str = "CheckBack") -> str:
+    """Which signal or actor a history line came from (API provenance shown on every case)."""
+    if text.startswith("Location Verification"):
+        return "Location Verification"
+    if text.startswith("Location Retrieval"):
+        return "Location Retrieval"
+    if kind in ("outage", "recovery") or text.startswith("No Telstra outage"):
+        return "Network Availability"
+    if kind in ("webhook", "setup") or (kind == "signal" and text.startswith("Telstra:")):
+        return "Loss of Connectivity"
+    if kind == "signal":
+        return "Provider test feed"
+    if text.startswith("Network nudge"):
+        return "Proposed API: reconnect nudge"
+    if text.startswith("SMS command"):
+        return "SMS to device"
+    if text.startswith("Guided restart sent by SMS"):
+        return "SMS to family"
+    if actor != "CheckBack" or kind in ("note", "message"):
+        return "Person"
+    return "CheckBack rules"
+
+
 def mask(msisdn: str) -> str:
     return msisdn[:5] + "…" + msisdn[-3:] if len(msisdn) > 8 else msisdn
 
@@ -153,9 +176,10 @@ class Engine:
 
     # ------------------------------------------------------------- lookups
     def log(self, kind: str, text: str, device_id: str | None = None, case_id: int | None = None,
-            actor: str = "CheckBack") -> None:
+            actor: str = "CheckBack", source: str | None = None) -> None:
         self.store.insert("events", {"ts": iso(self.clock.now()), "kind": kind, "device_id": device_id,
-                                     "case_id": case_id, "text": text, "actor": actor})
+                                     "case_id": case_id, "text": text, "actor": actor,
+                                     "source": source or source_of(kind, text, actor)})
 
     def device(self, dev_id: str) -> dict:
         return self.store.one("SELECT * FROM devices WHERE id = ?", (dev_id,)) or {}
@@ -782,6 +806,78 @@ class Engine:
             ],
         }
 
+    def not_visible(self) -> list[dict]:
+        """Alarms on other networks in the outage area: Telstra can't see them, so they wait for the
+        next daily test (assumed 02:00). This is the honest gap CheckBack shows a provider."""
+        outage = self.store.one("SELECT * FROM outages WHERE state_now IN ('current','ended') "
+                                "ORDER BY start_ts DESC LIMIT 1")
+        if not outage:
+            return []
+        now = self.clock.now()
+        nxt = (now + timedelta(days=1)).replace(hour=2, minute=0, second=0, microsecond=0)
+        if now.hour < 2:
+            nxt = now.replace(hour=2, minute=0, second=0, microsecond=0)
+        rows = self.store.q(
+            "SELECT d.id AS device_id, d.carrier, d.model, c.id AS client_id, c.name, c.age, c.lat, c.lon, "
+            "c.lives_alone, c.risk FROM devices d JOIN clients c ON c.id = d.client_id "
+            "WHERE d.carrier != 'Telstra' AND c.postcode = ?", (outage["postcode"],))
+        for r in rows:
+            r["next_daily_test"] = iso(nxt)
+            r["hours_unknown"] = round((nxt - from_iso(outage["start_ts"])).total_seconds() / 3600, 1)
+        return rows
+
+    def case_detail(self, case_id: int) -> dict | None:
+        case = self.case(case_id)
+        if not case:
+            return None
+        dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
+        case["status_label"] = STATUS_LABELS.get(case["status"], case["status"])
+        case["group"] = GROUP_OF.get(case["status"], "checking")
+        case["priority_why"] = json.loads(case["priority_why"]) if case["priority_why"] else []
+        case["search_area"] = json.loads(case["search_area"]) if case["search_area"] else None
+        case["reason_text"] = reason_text(case["reason_code"]) if case["reason_code"] is not None else None
+        model = DEVICE_MODELS.get(dev.get("model", ""), {})
+        checks = [{"outage_id": k[0], **v} for k, v in self.lv.items() if k[1] == dev["id"]]
+        history = self.store.q("SELECT * FROM events WHERE device_id = ? OR case_id = ? ORDER BY id",
+                               (dev["id"], case_id))
+        # The ladder as this device experienced it, from its own history.
+        used = set()
+        for e in history:
+            text = e["text"]
+            if "post-outage check" in text or "Waiting up to 15 min" in text or e["kind"] == "status":
+                used.add("wait")
+            if text.startswith("Network nudge"):
+                used.add("nudge")
+            if text.startswith("SMS command"):
+                used.add("device_command")
+            if text.startswith(("Guided restart", "Call task")):
+                used.add("guided_restart")
+            if "needs follow-up" in text:
+                used.add("visit")
+        is_open = case["status"] in OPEN
+        ladder = []
+        for rung in LADDER:
+            usable = not (rung == "device_command" and not model.get("remote_command")) and \
+                not (rung == "nudge" and dev.get("carrier") != "Telstra")
+            if not usable:
+                state = "n/a"
+            elif is_open and case["rung"] == rung:
+                state = "now"
+            elif rung in used:
+                state = "done"
+            else:
+                state = "next" if is_open else "not needed"
+            ladder.append({"id": rung, "label": RUNG_LABELS[rung], "state": state})
+        return {
+            "case": case, "device": dev, "client": client, "ladder": ladder,
+            "model": {"name": dev.get("model"), "maker": model.get("maker"), "kind": model.get("kind"),
+                      "remote_command": model.get("remote_command"), "restart_steps": model.get("restart_steps"),
+                      "escalation": model.get("escalation"), "note": model.get("note")},
+            "location_checks": checks,
+            "history": history,
+            "messages": self.store.q("SELECT * FROM messages WHERE device_id = ? ORDER BY id", (dev["id"],)),
+        }
+
     def snapshot(self) -> dict:
         cases = self.store.q("SELECT * FROM cases ORDER BY CASE WHEN status IN ('verified','closed') THEN 1 "
                              "ELSE 0 END, priority DESC, id")
@@ -818,6 +914,7 @@ class Engine:
             "api_log": self.store.q("SELECT * FROM api_log ORDER BY id DESC LIMIT 100"),
             "messages": self.store.q("SELECT * FROM messages ORDER BY id DESC LIMIT 80"),
             "metrics": self.metrics(),
+            "not_visible": self.not_visible(),
             "models": DEVICE_MODELS,
             "nudge_queue": len(self.nudge_queue), "nudge_rate": self.s.nudge_rate_per_min,
         }

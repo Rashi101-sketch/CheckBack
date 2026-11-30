@@ -23,8 +23,24 @@ async def run_scenario(minutes_after_end: int = 90) -> dict:
     await simulate(world, world.outage["end"] + timedelta(minutes=minutes_after_end))
     snap = world.engine.snapshot()
     snap["all_apis"] = {r["api"] for r in world.store.q("SELECT DISTINCT api FROM api_log")}
+    snap["details"] = {c["device_id"]: world.engine.case_detail(c["id"]) for c in snap["cases"]}
     await world.close()
     return snap
+
+
+def test_case_history_says_which_signal_drove_each_step():
+    snap = asyncio.run(run_scenario())
+    ken = snap["details"]["D104"]
+    sources = {e["source"] for e in ken["history"]}
+    # Ken's case is driven by three different Telstra APIs plus a person.
+    assert {"Loss of Connectivity", "Location Retrieval", "Network Availability", "Person"} <= sources
+    arthur = {r["id"]: r["state"] for r in snap["details"]["D102"]["ladder"]}
+    assert arthur["guided_restart"] == "done" and arthur["device_command"] == "n/a"
+    assert arthur["visit"] == "not needed"
+    margaret = {r["id"]: r["state"] for r in snap["details"]["D103"]["ladder"]}
+    assert margaret["visit"] == "now"
+    # Alarms on other networks are listed honestly, with when they'll next be known.
+    assert {d["name"] for d in snap["not_visible"]} >= {"Bill"} and len(snap["not_visible"]) == 5
 
 
 def test_wkt_and_point_in_area():

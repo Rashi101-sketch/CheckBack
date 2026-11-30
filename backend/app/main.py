@@ -282,6 +282,15 @@ class CaseAction(Input):
     actor: str = Field(default="Operator", max_length=120)
 
 
+@app.get("/api/cases/{case_id}")
+async def case_detail(case_id: int) -> dict:
+    async with world.lock:
+        detail = world.engine.case_detail(case_id)
+    if not detail:
+        raise HTTPException(404, "No such case")
+    return detail
+
+
 @app.post("/api/cases/{case_id}/action")
 async def case_action(case_id: int, body: CaseAction) -> dict:
     async with world.lock:
