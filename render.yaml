@@ -1,0 +1,23 @@
+# Render Blueprint: a public, synthetic-data demo of CheckBack.
+# Render dashboard → New → Blueprint → pick this repository.
+# Render sets RENDER_EXTERNAL_HOSTNAME itself; CheckBack trusts exactly that hostname and uses it
+# for the phone QR codes, so no host settings are needed.
+services:
+  - type: web
+    name: checkback-demo
+    runtime: docker
+    plan: free            # sleeps after ~15 min idle; the first visit then takes ~30 s to wake
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: CHECKBACK_ENV
+        value: deployment
+      - key: CHECKBACK_PUBLIC_DEMO
+        value: "1"        # shared synthetic workspace; ingestion endpoints off; no Telstra credentials
+      - key: TELSTRA_MODE
+        value: mock       # replays the recorded Telstra sandbox answers
+      - key: CHECKBACK_DB
+        value: /tmp/checkback-demo.db
+      - key: ANTHROPIC_API_KEY
+        sync: false       # optional: paste it in the Render dashboard to switch the Copilot to Claude

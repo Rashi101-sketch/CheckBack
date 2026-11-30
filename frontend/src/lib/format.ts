@@ -68,6 +68,7 @@ export function deviceGroups(s: Snapshot): Map<string, DeviceView> {
 }
 
 export function sourceBadge(mode: string): { label: string; cls: string } {
+  if (mode === "simulated") return { label: "Simulated, Telstra format", cls: "bg-amber-100 text-amber-800" };
   if (mode.startsWith("live failed")) return { label: "Live failed → recorded", cls: "bg-amber-100 text-amber-800" };
   if (mode.includes("simulated timeline")) return { label: "Live + demo clock", cls: "bg-emerald-100 text-emerald-800" };
   if (mode.startsWith("live")) return { label: "Live sandbox", cls: "bg-emerald-100 text-emerald-800" };

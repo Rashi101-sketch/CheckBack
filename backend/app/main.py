@@ -479,6 +479,22 @@ async def twin_family_reply(device_id: str, body: FamilyReply) -> dict:
     return result
 
 
+@app.post("/api/twin/{device_id}/autocomplete")
+async def twin_autocomplete(device_id: str) -> dict:
+    """Judge mode without phones: approve the drafted text and let the simulation play the people."""
+    async with world.lock:
+        _known_device(device_id)
+        world.claims["pendant"].discard(device_id)
+        world.claims["family"].discard(device_id)
+        case = world.engine.open_case(device_id)
+        if case and world.store.one("SELECT id FROM messages WHERE case_id = ? AND direction = 'draft'", (case["id"],)):
+            await world.engine.approve_family_text(case["id"], actor="Operator (judge mode)")
+        elif case and world.engine.client_for_device(device_id).get("monitoring") == "family":
+            await world.engine.family_reply(device_id, "DONE")
+        world.clock.play()
+    return {"ok": True}
+
+
 @app.post("/api/cases/{case_id}/approve-text")
 async def approve_text(case_id: int) -> dict:
     async with world.lock:

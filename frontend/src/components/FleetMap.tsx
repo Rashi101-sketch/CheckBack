@@ -36,18 +36,21 @@ function buildIcon(hex: string, opts: { big: boolean; pulse: boolean; selected: 
   });
 }
 
-function KeepSized() {
-  // Leaflet measures its box once. Re-measure whenever the layout changes it, and keep the
-  // whole area in view until the user pans or zooms the map themselves.
+function KeepSized({ extra }: { extra: [number, number][] }) {
+  // Leaflet measures its box once. Re-measure whenever the layout changes it, and keep the whole
+  // area (plus any open search area, like Ken's in the city) in view until the user moves the map.
   const map = useMap();
+  const key = extra.map((p) => p.join(",")).join(";");
   useEffect(() => {
     let userMoved = false;
     const mark = () => { userMoved = true; };
     map.on("dragstart", mark);
     map.getContainer().addEventListener("wheel", mark, { passive: true });
+    const bounds = L.latLngBounds(AREA_BOUNDS.getSouthWest(), AREA_BOUNDS.getNorthEast());
+    for (const p of extra) bounds.extend(p);
     const fit = () => {
       map.invalidateSize({ pan: false });
-      if (!userMoved) map.fitBounds(AREA_BOUNDS, { padding: [12, 12], animate: false });
+      if (!userMoved) map.fitBounds(bounds, { padding: [24, 24], animate: false });
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -57,7 +60,8 @@ function KeepSized() {
       map.off("dragstart", mark);
       map.getContainer().removeEventListener("wheel", mark);
     };
-  }, [map]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, key]);
   return null;
 }
 
@@ -90,11 +94,18 @@ export function FleetMap({ s, selectedCase, onSelectCase }: {
   }
   // Only open cases: once a person is protected, their search area goes away.
   const searchCases = s.cases.filter((c) => c.search_area && c.group !== "protected");
+  // Fit the whole search area (its polygon, or its circle's extent), not just its centre.
+  const extra = searchCases.flatMap((c) => {
+    const a = c.search_area!;
+    if (a.polygon?.length) return a.polygon;
+    const d = a.radius / 111_000;
+    return [[a.lat - d, a.lon - d], [a.lat + d, a.lon + d]] as [number, number][];
+  });
 
   return (
     <div className="relative h-full overflow-hidden rounded-xl shadow-card ring-1 ring-slate-200/70">
       <MapContainer center={FOOTSCRAY} zoom={14} zoomSnap={0.5} scrollWheelZoom className="h-full w-full bg-slate-100" attributionControl>
-        <KeepSized />
+        <KeepSized extra={extra} />
         <FlyTo target={target} />
         {tiles && (
           <TileLayer

@@ -2,6 +2,16 @@
 
 CheckBack is a single-process demonstration using synthetic clients and SQLite. Startup and reset rebuild its dataset. It must not be used to store live customer records or operate real alarms.
 
+## Public demo link on Render (about 10 minutes, free)
+
+1. Sign in at render.com with a GitHub account that can see `Rashi101-sketch/CheckBack`.
+2. **New → Blueprint**, pick the repository. Render reads `render.yaml` and builds the Dockerfile.
+3. Wait for the first deploy (the build installs Node and Python packages: about 5–8 minutes).
+4. Open `https://<service>.onrender.com/`. The phone QR codes use that address automatically (Render sets `RENDER_EXTERNAL_HOSTNAME`, which CheckBack trusts as its only public hostname).
+5. Optional: in the service's **Environment** tab add `ANTHROPIC_API_KEY` to switch the Recovery Copilot from rules to Claude.
+
+The hosted demo runs in public-demo mode: shared synthetic workspace, recorded Telstra sandbox answers (no Telstra credentials on the server), webhook and provider-feed endpoints disabled, requests rate-limited. The free plan sleeps after ~15 minutes idle; open the link a minute before judges do. Verified locally on 30 Nov 2026 with the same settings (host check, blocked ingestion, CSP, phone links); the container build itself was not run because Docker isn't installed on the authoring laptop.
+
 ## Recommended reproducible demo
 
 From the repository root, with Docker Engine/Compose installed:

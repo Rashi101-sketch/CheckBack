@@ -75,8 +75,12 @@ class Settings:
     public_demo: bool = os.getenv("CHECKBACK_PUBLIC_DEMO", "0") == "1"
     operator_token: str = field(default=os.getenv("CHECKBACK_OPERATOR_TOKEN", ""), repr=False)
     ingest_token: str = field(default=os.getenv("CHECKBACK_INGEST_TOKEN", ""), repr=False)
-    allowed_hosts: str = os.getenv("CHECKBACK_ALLOWED_HOSTS", "localhost,127.0.0.1,test,testserver")
-    public_url: str = os.getenv("CHECKBACK_PUBLIC_URL", "").rstrip("/")  # e.g. the hosted demo address
+    # Render (and similar hosts) tell the app its own public hostname; trust exactly that one name.
+    allowed_hosts: str = ",".join(h for h in (
+        os.getenv("CHECKBACK_ALLOWED_HOSTS", "localhost,127.0.0.1,test,testserver"),
+        os.getenv("RENDER_EXTERNAL_HOSTNAME", "")) if h)
+    public_url: str = (os.getenv("CHECKBACK_PUBLIC_URL", "") or (
+        f"https://{os.getenv('RENDER_EXTERNAL_HOSTNAME')}" if os.getenv("RENDER_EXTERNAL_HOSTNAME") else "")).rstrip("/")
     max_body_bytes: int = 65536
     mutation_limit: int = 90
 

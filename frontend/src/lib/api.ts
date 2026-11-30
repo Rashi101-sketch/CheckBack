@@ -63,4 +63,5 @@ export const api = {
   twinClaim: (deviceId: string, role: "pendant" | "family", on: boolean) => call(`/api/twin/${deviceId}/claim`, { role, on }),
   familyReply: (deviceId: string, reply: "DONE" | "GOT IT") => call(`/api/twin/${deviceId}/family-reply`, { reply }),
   approveFamilyText: (caseId: number) => call(`/api/cases/${caseId}/approve-text`, {}),
+  twinAutocomplete: (deviceId: string) => call(`/api/twin/${deviceId}/autocomplete`, {}),
 };
