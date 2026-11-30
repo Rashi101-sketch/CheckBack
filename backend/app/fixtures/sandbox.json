@@ -1,0 +1,197 @@
+{
+  "captured_at": "2026-11-30T06:34:46+00:00",
+  "source": "Telstra TDev sandbox, called from the CheckBack backend",
+  "network_availability": {
+    "3011": {
+      "correlation-id": "c81eb405-af3e-48a4-93d1-d4a20df3f78e",
+      "status": 200,
+      "timestamp": 1796020487993,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": [
+        {
+          "state": "VIC",
+          "suburb": "Footscray",
+          "postcode": "3011",
+          "start_timestamp": "2026-11-30 15:49:19 Australia/Melbourne",
+          "end_timestamp": "2026-11-30 20:22:44 Australia/Melbourne",
+          "root_cause": "Telstra Network (Hardware/Software/Config)",
+          "duration": 16404,
+          "description": "Customers may experience difficulties making and receiving calls or using data via their mobile service",
+          "is_planned": false,
+          "technology": "4G"
+        }
+      ]
+    },
+    "6019": {
+      "correlation-id": "bfaafd6f-9bdf-4825-b28f-547f21cabd03",
+      "status": 200,
+      "timestamp": 1796020488527,
+      "past": [
+        {
+          "state": "WA",
+          "suburb": "Scarborough",
+          "postcode": "6019",
+          "start_timestamp": "2026-11-21 00:06:39 Australia/Perth",
+          "end_timestamp": "2026-11-21 05:08:55 Australia/Perth",
+          "root_cause": "Telstra Network (Hardware/Software/Config)",
+          "duration": 18136,
+          "description": "Mobile services are now available.",
+          "is_planned": false,
+          "technology": "4G"
+        }
+      ],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    },
+    "5082": {
+      "correlation-id": "0bee5553-cbbf-4633-aefa-34d562cba116",
+      "status": 200,
+      "timestamp": 1796020489216,
+      "past": [],
+      "near_future": [
+        {
+          "state": "SA",
+          "suburb": "Prospect",
+          "postcode": "5082",
+          "start_timestamp": "2026-12-05 11:34:50 Australia/Adelaide",
+          "end_timestamp": "2026-12-05 14:52:58 Australia/Adelaide",
+          "root_cause": "Planned Maintenance",
+          "duration": 11888,
+          "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+          "is_planned": true,
+          "technology": "5G"
+        }
+      ],
+      "far_future": [
+        {
+          "state": "SA",
+          "suburb": "Prospect",
+          "postcode": "5082",
+          "start_timestamp": "2027-01-07 19:30:33 Australia/Adelaide",
+          "end_timestamp": "2027-01-07 22:32:53 Australia/Adelaide",
+          "root_cause": "Planned Maintenance",
+          "duration": 10940,
+          "description": "Planned Maintenance. Customers may experience difficulties making and receiving calls or using data via their mobile service.",
+          "is_planned": true,
+          "technology": "4G"
+        }
+      ],
+      "current": []
+    },
+    "2150": {
+      "correlation-id": "c2301f8c-b14c-475b-b04c-ebf8403fec6e",
+      "status": 200,
+      "timestamp": 1796020489816,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    },
+    "3000": {
+      "correlation-id": "6b023200-5b44-4c39-bcbf-2703e3347133",
+      "status": 200,
+      "timestamp": 1796020490309,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    },
+    "3012": {
+      "correlation-id": "6a8276ff-2e81-4bd3-b975-e74a8c72fa81",
+      "status": 200,
+      "timestamp": 1796020490845,
+      "past": [],
+      "near_future": [],
+      "far_future": [],
+      "current": []
+    }
+  },
+  "location_verification": {
+    "default": {
+      "verificationResult": "TRUE",
+      "lastLocationTime": "2026-11-30T06:34:51.388Z",
+      "sandbox": "Response from sandbox mock server."
+    },
+    "false": {
+      "verificationResult": "FALSE",
+      "lastLocationTime": "2026-11-30T06:34:53.041Z",
+      "sandbox": "Response from sandbox mock server."
+    },
+    "partial": {
+      "verificationResult": "PARTIAL",
+      "matchRate": 74,
+      "lastLocationTime": "2026-11-30T06:34:54.219Z",
+      "sandbox": "Response from sandbox mock server."
+    }
+  },
+  "location_retrieval": {
+    "default": {
+      "lastLocationTime": "2026-11-30T06:34:52.339Z",
+      "area": {
+        "areaType": "CIRCLE",
+        "center": {
+          "latitude": -37.8136,
+          "longitude": 144.9631
+        },
+        "radius": 800
+      },
+      "sandbox": "Response from sandbox mock server."
+    },
+    "false": {
+      "lastLocationTime": "2026-11-30T06:34:53.702Z",
+      "area": {
+        "areaType": "POLYGON",
+        "boundary": [
+          {
+            "latitude": -37.8106,
+            "longitude": 144.9601
+          },
+          {
+            "latitude": -37.8106,
+            "longitude": 144.9661
+          },
+          {
+            "latitude": -37.8166,
+            "longitude": 144.9661
+          },
+          {
+            "latitude": -37.8166,
+            "longitude": 144.9601
+          }
+        ]
+      },
+      "sandbox": "Response from sandbox mock server."
+    },
+    "partial": {
+      "lastLocationTime": "2026-11-30T06:34:54.822Z",
+      "area": {
+        "areaType": "CIRCLE",
+        "center": {
+          "latitude": -37.8136,
+          "longitude": 144.9631
+        },
+        "radius": 800
+      },
+      "sandbox": "Response from sandbox mock server."
+    }
+  },
+  "loss_of_connectivity": {
+    "subscribe": {
+      "correlation-id": "17406a9b-8805-4334-bee1-da48e6e7b5db",
+      "status": 201,
+      "timeStamp": 1796020495841,
+      "message": "successful",
+      "subscriptions": [
+        {
+          "subscriptionId": "00000000-0000-4000-8000-061412345678",
+          "msisdn": "61412345678",
+          "status": 201,
+          "notificationDestination": "https://example.com/notifications"
+        }
+      ]
+    }
+  }
+}
