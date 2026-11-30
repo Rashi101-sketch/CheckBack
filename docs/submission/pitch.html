@@ -1,106 +1,169 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CheckBack presentation</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: #071b23;
-      color: white;
-      font: 22px 'Segoe UI', Arial, sans-serif;
-    }
-    .slide {
-      min-height: 100vh;
-      padding: 5vh 6vw 10vh;
-      display: none;
-      position: relative;
-      border-left: 10px solid #a9efcc;
-    }
-    .slide.active { display: block; }
-    .brand { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: #a9efcc; }
-    h1 {
-      font-size: clamp(32px, 4vw, 64px);
-      max-width: 1100px;
-      margin: 5vh 0 2vh;
-      line-height: 1.1;
-    }
-    .subtitle { color: #afcfcb; font-size: clamp(20px, 2.2vw, 34px); margin: 0 0 5vh; }
-    ul { padding-left: 26px; max-width: 1100px; }
-    li { margin: 2vh 0; line-height: 1.45; }
-    li::marker { color: #38c799; }
-    aside {
-      display: none;
-      background: #1b3a56;
-      color: #d9e9f8;
-      padding: 15px;
-      font-size: 16px;
-      max-width: 1100px;
-    }
-    .notes aside { display: block; }
-    footer { font-size: 13px; color: #b2c9df; position: absolute; bottom: 26px; }
-    nav { position: fixed; bottom: 16px; right: 24px; display: flex; gap: 8px; z-index: 2; }
-    button, a {
-      font: 14px 'Segoe UI', Arial, sans-serif;
-      border: 1px solid #809ab2;
-      background: #173b5c;
-      color: white;
-      border-radius: 6px;
-      padding: 8px 12px;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    button:focus-visible, a:focus-visible { outline: 3px solid #75a7f5; }
-    @page { size: landscape; margin: 0; }
-    @media print {
-      .slide { display: block; page-break-after: always; height: 100vh; }
-      nav, aside { display: none !important; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheckBack · Team NovaSync · Telstra IoT Fest 2026</title>
+<style>
+  :root { --ink: #0B1B2B; --green: #10B981; --green2: #34D399; --muted: #94A3B8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05101b; font-family: "Inter", "Segoe UI", Roboto, Arial, sans-serif; }
+  .slide { position: absolute; inset: 0; display: none; padding: 6vh 7vw; color: #fff;
+           background: radial-gradient(120% 120% at 100% 100%, #06211d 0%, var(--ink) 55%); }
+  .slide.on { display: flex; flex-direction: column; }
+  .kicker { color: var(--green2); font-weight: 700; letter-spacing: .12em; font-size: 1.4vw; text-transform: uppercase; }
+  h1 { font-size: 4.6vw; line-height: 1.05; margin: 2vh 0 0; letter-spacing: -.02em; }
+  h2 { font-size: 3.4vw; line-height: 1.1; margin: 1.5vh 0 3vh; letter-spacing: -.01em; }
+  p, li { font-size: 1.8vw; line-height: 1.45; color: #CBD5E1; }
+  b, strong { color: #fff; }
+  .g { color: var(--green2); }
+  ul { margin: 0; padding-left: 2.2vw; }
+  li { margin: 1vh 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2vw; margin-top: 2vh; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; margin-top: 1vh; }
+  .card { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 1.2vw; padding: 2.4vh 1.6vw; }
+  .card.win { background: rgba(16,185,129,.12); border: 2px solid var(--green); }
+  .card .lab { font-size: 1.2vw; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .card .big { font-size: 4vw; font-weight: 700; color: #fff; margin: 1vh 0; }
+  .card p { font-size: 1.45vw; margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 1.45vw; }
+  td, th { padding: 1.2vh .9vw; border-bottom: 1px solid rgba(255,255,255,.12); text-align: left; vertical-align: top; color: #CBD5E1; }
+  th { color: var(--green2); font-size: 1.15vw; letter-spacing: .08em; text-transform: uppercase; }
+  td:first-child { color: #fff; font-weight: 600; white-space: nowrap; }
+  .pill { display: inline-block; background: rgba(16,185,129,.18); color: var(--green2); border-radius: 99px; padding: .3vh .9vw; font-size: 1.1vw; font-weight: 700; }
+  .steps { display: flex; gap: 1vw; flex-wrap: wrap; margin-top: 3vh; }
+  .steps span { background: rgba(255,255,255,.08); border-radius: 99px; padding: 1vh 1.4vw; font-size: 1.5vw; color: #fff; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; color: var(--muted); font-size: 1.05vw; }
+  .quote { font-size: 2.2vw; color: #fff; border-left: .4vw solid var(--green); padding-left: 1.5vw; margin: 2vh 0; }
+  aside.notes { display: none; position: fixed; left: 0; right: 0; bottom: 0; max-height: 30vh; overflow: auto;
+                background: #fff; color: var(--ink); font-size: 15px; line-height: 1.5; padding: 14px 20px; z-index: 5; }
+  body.show-notes .slide.on aside.notes { display: block; }
+  .hint { position: fixed; right: 12px; top: 10px; color: #475569; font-size: 12px; z-index: 6; }
+  @media print {
+    @page { size: 1280px 720px; margin: 0; }
+    html, body { background: none; }
+    .slide { position: relative; display: flex !important; flex-direction: column; width: 1280px; height: 720px; page-break-after: always; }
+    .hint, aside.notes { display: none !important; }
+    h1 { font-size: 58px; } h2 { font-size: 44px; } p, li { font-size: 23px; } .kicker { font-size: 18px; }
+    .card .big { font-size: 50px; } .card p { font-size: 18px; } .card .lab { font-size: 14px; }
+    table { font-size: 18px; } th { font-size: 14px; } .steps span { font-size: 19px; } .quote { font-size: 28px; }
+    .foot { font-size: 13px; } .pill { font-size: 14px; }
+  }
+</style>
 </head>
 <body>
-  <main><section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>The network is back. Is the alarm?</h1><p class="subtitle">CheckBack / NovaSync / Telstra IoT Fest 2026</p><ul><li>Confirm recovery with a fresh test, not a reconnect.</li><li>Give every unresolved case a person responsible for follow-up.</li></ul><aside>0:00-0:35. Problem and hook. Introduce Margaret as a synthetic persona. A network restore leaves the provider with the task of checking individual alarms. Team NovaSync: Rashi, Shivendra and Sonal.</aside><footer>Synthetic demonstration · 1 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>The monitoring team&#x27;s recovery task</h1><p class="subtitle">Customer contact, restarts, tests and technical follow-up</p><ul><li>Two provider conversations described these steps after an outage.</li><li>The operator needs a list of devices still awaiting a confirmed alert.</li><li>CheckBack combines carrier evidence with the provider&#x27;s test feed.</li></ul><aside>0:35-1:15. Customer value. Evidence comes from the team&#x27;s 26 November provider-feedback notes. Keep providers anonymous. Two conversations establish workflow needs, not market-wide recovery rates or willingness to pay.</aside><footer>Synthetic demonstration · 2 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Live recovery demonstration</h1><p class="subtitle">Show the console</p><ul><li>Joan sends a fresh test and is verified.</li><li>Arthur&#x27;s family confirms the test after a guided restart.</li><li>Margaret&#x27;s failed test leaves a named field-support owner.</li></ul><aside>1:15-3:00. Demonstrate one proof point at /console. Use Run proof point for the bounded complete scenario; inspect Joan, Arthur and Margaret, then the comparison board. For a longer dynamic walkthrough use Reset, 240x, Outage start, Play, Restore. All recovery effects in this run are simulated. Do not claim carrier-originated callbacks.</aside><footer>Synthetic demonstration · 3 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>How network signals drive decisions</h1><p class="subtitle">Each API contributes to the workflow</p><ul><li>Loss of Connectivity opens the device case.</li><li>Network Availability starts recovery after service restoration.</li><li>Location APIs investigate mobile losses outside the outage area.</li><li>A qualifying provider test confirms that an alert arrived.</li></ul><aside>3:00-4:00. Network APIs and system thinking. Show API log provenance. All four adapters have decision roles. Portal requests were observed, but backend authentication still returns 401; local fixture demonstration is valid and labelled. Raw API evidence differs from simulated timeline. Reconnect nudge is proposed.</aside><footer>Synthetic demonstration · 4 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Reproduced simulation results</h1><p class="subtitle">Two full runs with identical outcomes</p><ul><li>25 of 26 alarms verified.</li><li>7 people to contact against a 26-person call-everyone baseline.</li><li>8 simulated minutes median among verified cases.</li><li>One unresolved case remains assigned to field support.</li></ul><aside>4:00-4:50. Value. Source is simulation-results.json. The call-everyone baseline is an assumption; clients, recovery effects and replies are synthetic. Five remote recoveries depend on simulated nudge/device actions. Actual savings require a pilot.</aside><footer>Synthetic demonstration · 5 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Built to keep uncertainty visible</h1><p class="subtitle">Technical execution, access boundaries and deployment</p><ul><li>Unverified cases stay open; failed tests retain an owner.</li><li>Public demo uses synthetic data and disables external ingestion.</li><li>Restricted mode separates operator access and signal ingestion.</li><li>Container recipe, CI, security tests and repeatable rehearsals.</li></ul><aside>4:50-5:40. Technical quality. Explain request limits, validation, security headers, server-only credentials and the offline map. A single-process resettable demo is not a production alarm platform. Container runtime and full browser QA still require independent verification; refer to the release report.</aside><footer>Synthetic demonstration · 6 / 7</footer></section>
-<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Provider pilot and commercial model</h1><p class="subtitle">Validate the workflow with one provider and a few postcodes</p><ul><li>Run alongside existing monitoring with an approved test feed.</li><li>Measure verification time, operator minutes and follow-up visits.</li><li>Test a per-device subscription against measured operating savings.</li><li>Ask Telstra for sandbox access and an agreed recovery integration.</li></ul><aside>5:40-7:00. Commercial thinking and scale. Start with one provider and a few postcodes in shadow mode. An illustrative 500-device cohort at AUD 0.50/device/month is AUD 250 monthly revenue, not a validated price. Integration and API costs must be measured. Avoid invented TAM. Ask for one provider introduction and a technical integration discussion. Finish: verify the alarm, own the exception.</aside><footer>Synthetic demonstration · 7 / 7</footer></section></main>
-  <nav aria-label="Presentation controls">
-    <button id="previous">Previous</button>
-    <button id="next">Next</button>
-    <button id="notes">Notes</button>
-    <a id="console" href="/console" target="_blank" rel="noopener">Open console</a>
-  </nav>
-  <script>
-    if (location.protocol === 'file:') {
-      document.querySelector('#console').href = 'http://127.0.0.1:8000/console';
-    }
-    const slides = [...document.querySelectorAll('.slide')];
-    let index = 0;
+<div class="hint">← → to move · N for notes · F11 full screen</div>
 
-    function show(next) {
-      index = Math.max(0, Math.min(slides.length - 1, next));
-      slides.forEach((slide, slideIndex) => {
-        slide.classList.toggle('active', slideIndex === index);
-      });
-      document.querySelector('#previous').disabled = index === 0;
-      document.querySelector('#next').disabled = index === slides.length - 1;
-    }
+<section class="slide on">
+  <div class="kicker">Team NovaSync · Telstra IoT Fest 2026</div>
+  <h1>The network comes back.<br><span class="g">Do the alarms?</span></h1>
+  <p style="max-width:70vw;margin-top:4vh">CheckBack makes sure every personal alarm works again after a mobile outage, and that a named person is fixing the ones that don't.</p>
+  <div class="foot"><span>Rashi Verma · Shivendra Prasad · Sonal Verma</span><span>1 / 8</span></div>
+  <aside class="notes">0:00–0:20. Hook. "Picture an 84-year-old living alone. Her alarm is her lifeline. The mobile network drops for four hours, then comes back. Is her alarm working again? Right now, nobody knows." Introduce the team in one line.</aside>
+</section>
 
-    document.querySelector('#previous').onclick = () => show(index - 1);
-    document.querySelector('#next').onclick = () => show(index + 1);
-    document.querySelector('#notes').onclick = () => document.body.classList.toggle('notes');
-    document.addEventListener('keydown', event => {
-      if (['ArrowRight', 'ArrowLeft', ' '].includes(event.key)) {
-        event.preventDefault();
-        show(index + (event.key === 'ArrowLeft' ? -1 : 1));
-      }
-      if (event.key.toLowerCase() === 'n') document.body.classList.toggle('notes');
-    });
-    show(0);
-  </script>
+<section class="slide">
+  <div class="kicker">Problem</div>
+  <h2>"After an outage, we call <span class="g">every</span> customer."</h2>
+  <ul>
+    <li>Two of the alarm providers we spoke to do exactly that. Others told us customers must restart devices, and a technician goes out if that fails.</li>
+    <li>The network coming back doesn't mean each alarm did. Today nobody knows which ones failed until each misses its <b>daily test</b>.</li>
+    <li>Telstra told the Senate in July 2026 that alarms look like "ordinary data connections" to the network.</li>
+  </ul>
+  <p style="margin-top:3vh"><span class="pill">ONE SUBURB, ONE OUTAGE: 53 CALLS</span></p>
+  <div class="foot"><span>Sources: our provider conversations (anonymised); Senate Committee, July 2026</span><span>2 / 8</span></div>
+  <aside class="notes">0:20–1:05. One pain number: 53 calls for one suburb. Say who we spoke to (5–6 providers) without naming them unless permission was given. Keep it human: staff ringing frail clients, asking them to restart devices.</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Idea</div>
+  <h2>Imagine if every alarm had to <span class="g">prove</span> it works, and every one that doesn't had a <span class="g">named person</span> on it.</h2>
+  <div class="steps"><span>1 · Signal</span><span>2 · Insight</span><span>3 · Decision</span><span>4 · Action</span><span>5 · Verify</span></div>
+  <p style="margin-top:4vh">Telstra's APIs can already tell you why a device went quiet. <b>CheckBack makes sure the people relying on those devices are protected again.</b> Only a fresh test that reached a person counts.</p>
+  <div class="foot"><span>Beyond outage triage: verification, action and ownership, for people</span><span>3 / 8</span></div>
+  <aside class="notes">1:05–1:30. The "Imagine if" line, slowly. Contrast with triage dashboards (Telstra's own internal demo explains why devices are quiet; we prove they're working again and act). Then: "Let me show you." Switch to /judge.</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Demonstrate · live</div>
+  <h2>Switch to judge mode: <span class="g">/judge</span></h2>
+  <div class="grid2">
+    <div class="card"><div class="lab">Ken · three APIs, one decision</div><p style="margin-top:1vh">His pendant goes silent during the outage. Location Verification: <b>not</b> in the outage area. Location Retrieval: in the city. Network Availability: no outage there. <b>A person calls his wife now</b>, instead of waiting hours.</p></div>
+    <div class="card"><div class="lab">Arthur · two real phones</div><p style="margin-top:1vh">Stuck after the outage. CheckBack drafts a text to his daughter Sam; <b>we approve it</b>. Sam's phone gets the restart steps, the pendant phone restarts and sends a test, Sam confirms, and <b>Arthur turns green</b>.</p></div>
+  </div>
+  <p style="margin-top:3vh">The outage is Telstra's own sandbox record for Footscray 3011, called live from our server.</p>
+  <div class="foot"><span>Backup: "No phones? Simulate it" on the Recovery step</span><span>4 / 8</span></div>
+  <aside class="notes">1:30–4:30 (3 min). Run /judge: Before → Outage → Ken → Restore → Recovery (live moment with phones) → Proof. Teammate holds phone A (pendant), another holds phone B (Sam). If anything fails, press "No phones? Simulate it". Point at the LIVE sandbox badge.</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Use of network APIs</div>
+  <h2>Every Telstra API changes a decision</h2>
+  <table>
+    <tr><th>API</th><th>Decision it drives</th><th>Status</th></tr>
+    <tr><td>Network Availability</td><td>Is a silence explained by an outage? When service returns, every affected alarm must prove it works</td><td>Live from our server</td></tr>
+    <tr><td>IoT Loss of Connectivity</td><td>Which alarm SIMs dropped and why: a case opens the moment one drops</td><td>Live subscribe · events simulated*</td></tr>
+    <tr><td>Location Verification</td><td>In the outage area? FALSE means unexplained, so a person acts now</td><td>Live from our server</td></tr>
+    <tr><td>Location Retrieval</td><td>Where an unexplained pendant roughly is, for the welfare call</td><td>Live from our server</td></tr>
+  </table>
+  <p style="margin-top:2vh;font-size:1.4vw">Proposed: a paced <b>reconnect nudge</b> (Control Center Cancel Location), a back-online event, settable detection time, outage webhooks and outage polygons.</p>
+  <div class="foot"><span>* The sandbox never posts loss events; we send them in Telstra's documented format, labelled</span><span>5 / 8</span></div>
+  <aside class="notes">4:30–5:10. If asked "what's live": open the console's API inspector, press Run live check. Every call is badged Live / Recorded / Simulated. Mention what the live sandbox taught us (https callback, digits-only numbers).</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Value</div>
+  <h2>Same outage, three ways</h2>
+  <div class="grid3">
+    <div class="card"><div class="lab">Today</div><div class="big">Unknown</div><p>for up to a day, until each alarm misses its daily test</p></div>
+    <div class="card"><div class="lab">Outage data only</div><div class="big">53 calls</div><p>every client in the suburb; about 8.8 staff-hours*</p></div>
+    <div class="card win"><div class="lab">CheckBack</div><div class="big">6 people</div><p>46 of 47 affected alarms proven protected, a median 8 minutes after restore</p></div>
+  </div>
+  <p style="margin-top:3vh">Providers go from <b>calling everyone and waiting a day</b> to <b>calling a few named people within minutes</b>. Families go from not knowing to a text that says exactly what to do.</p>
+  <div class="foot"><span>Demo run on a synthetic fleet · * 10 minutes per call, an assumption to replace with a provider's figure</span><span>6 / 8</span></div>
+  <aside class="notes">5:10–5:50. The "from → to" line is what judges should repeat. Be honest: numbers come from one deterministic demo run on Telstra's real outage record with a synthetic fleet.</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Why Telstra</div>
+  <h2>On Telstra, recovery is proven <span class="g">in minutes</span>. Elsewhere, it waits for the daily test.</h2>
+  <ul>
+    <li>Loss events, outage records and network location checks are signals only the network has.</li>
+    <li>Mixed fleets are real (one provider we spoke to isn't on Telstra). CheckBack shows those alarms as <b>"not visible to Telstra"</b>: a reason to move life-safety SIMs.</li>
+    <li>Built to fail safe: people approve every action, and the Copilot only reads data and drafts. If data is missing, CheckBack leans towards contacting people.</li>
+  </ul>
+  <div class="foot"><span>Revenue for Telstra: API calls on every outage + SIM migration</span><span>7 / 8</span></div>
+  <aside class="notes">5:50–6:25. Speak to the judges' worlds: core network resilience (paced nudges protect signalling), IoT business (SIM migration), TelstraDev (four APIs in one workflow), Cisco (Control Center nudge).</aside>
+</section>
+
+<section class="slide">
+  <div class="kicker">Scale · the ask</div>
+  <h2>Start with one provider. Then every safety device.</h2>
+  <div class="grid3">
+    <div class="card win"><div class="lab">Start (pilot)</div><p style="margin-top:1vh"><b>One Victorian monitoring provider, three postcodes, three months</b>, in shadow mode beside their current process. Measure time to all-protected, calls and visits avoided.</p></div>
+    <div class="card"><div class="lab">Then</div><p style="margin-top:1vh">Personal-alarm and lone-worker fleets on mobile SIMs across Australia.</p></div>
+    <div class="card"><div class="lab">Later</div><p style="margin-top:1vh">Any device where "back online" isn't the same as "working": lift phones, fire panels, health monitors.</p></div>
+  </div>
+  <p style="margin-top:4vh;font-size:2.2vw;color:#fff"><b>Our ask:</b> help us run that shadow pilot with one provider.</p>
+  <div class="foot"><span>checkback · Team NovaSync</span><span>8 / 8</span></div>
+  <aside class="notes">6:25–7:00. Lead with the realistic start (SOM), not a big TAM number. End on the ask and thank the judges. Q&A prep: docs/qa-prep.md.</aside>
+</section>
+
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+  const show = (n) => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle("on", k === i));
+    history.replaceState(null, "", "#" + (i + 1));
+  };
+  show(i);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    if (e.key === "n" || e.key === "N") document.body.classList.toggle("show-notes");
+  });
+  addEventListener("click", (e) => { if (e.clientX > innerWidth * 0.6) show(i + 1); else if (e.clientX < innerWidth * 0.25) show(i - 1); });
+</script>
 </body>
 </html>

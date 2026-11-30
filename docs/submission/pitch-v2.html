@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CheckBack presentation</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #071b23;
+      color: white;
+      font: 22px 'Segoe UI', Arial, sans-serif;
+    }
+    .slide {
+      min-height: 100vh;
+      padding: 5vh 6vw 10vh;
+      display: none;
+      position: relative;
+      border-left: 10px solid #a9efcc;
+    }
+    .slide.active { display: block; }
+    .brand { font-size: 14px; font-weight: 700; letter-spacing: .12em; color: #a9efcc; }
+    h1 {
+      font-size: clamp(32px, 4vw, 64px);
+      max-width: 1100px;
+      margin: 5vh 0 2vh;
+      line-height: 1.1;
+    }
+    .subtitle { color: #afcfcb; font-size: clamp(20px, 2.2vw, 34px); margin: 0 0 5vh; }
+    ul { padding-left: 26px; max-width: 1100px; }
+    li { margin: 2vh 0; line-height: 1.45; }
+    li::marker { color: #38c799; }
+    aside {
+      display: none;
+      background: #1b3a56;
+      color: #d9e9f8;
+      padding: 15px;
+      font-size: 16px;
+      max-width: 1100px;
+    }
+    .notes aside { display: block; }
+    footer { font-size: 13px; color: #b2c9df; position: absolute; bottom: 26px; }
+    nav { position: fixed; bottom: 16px; right: 24px; display: flex; gap: 8px; z-index: 2; }
+    button, a {
+      font: 14px 'Segoe UI', Arial, sans-serif;
+      border: 1px solid #809ab2;
+      background: #173b5c;
+      color: white;
+      border-radius: 6px;
+      padding: 8px 12px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button:focus-visible, a:focus-visible { outline: 3px solid #75a7f5; }
+    @page { size: landscape; margin: 0; }
+    @media print {
+      .slide { display: block; page-break-after: always; height: 100vh; }
+      nav, aside { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main><section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>The network is back. Is the alarm?</h1><p class="subtitle">CheckBack / NovaSync / Telstra IoT Fest 2026</p><ul><li>Confirm recovery with a fresh test, not a reconnect.</li><li>Give every unresolved case a person responsible for follow-up.</li></ul><aside>0:00-0:35. Problem and hook. Introduce Margaret as a synthetic persona. A network restore leaves the provider with the task of checking individual alarms. Team NovaSync: Rashi, Shivendra and Sonal.</aside><footer>Synthetic demonstration · 1 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>The monitoring team&#x27;s recovery task</h1><p class="subtitle">Customer contact, restarts, tests and technical follow-up</p><ul><li>Two provider conversations described these steps after an outage.</li><li>The operator needs a list of devices still awaiting a confirmed alert.</li><li>CheckBack combines carrier evidence with the provider&#x27;s test feed.</li></ul><aside>0:35-1:15. Customer value. Evidence comes from the team&#x27;s 26 November provider-feedback notes. Keep providers anonymous. Two conversations establish workflow needs, not market-wide recovery rates or willingness to pay.</aside><footer>Synthetic demonstration · 2 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Live recovery demonstration</h1><p class="subtitle">Show the console</p><ul><li>Joan sends a fresh test and is verified.</li><li>Arthur&#x27;s family confirms the test after a guided restart.</li><li>Margaret&#x27;s failed test leaves a named field-support owner.</li></ul><aside>1:15-3:00. Demonstrate one proof point at /console. Use Run proof point for the bounded complete scenario; inspect Joan, Arthur and Margaret, then the comparison board. For a longer dynamic walkthrough use Reset, 240x, Outage start, Play, Restore. All recovery effects in this run are simulated. Do not claim carrier-originated callbacks.</aside><footer>Synthetic demonstration · 3 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>How network signals drive decisions</h1><p class="subtitle">Each API contributes to the workflow</p><ul><li>Loss of Connectivity opens the device case.</li><li>Network Availability starts recovery after service restoration.</li><li>Location APIs investigate mobile losses outside the outage area.</li><li>A qualifying provider test confirms that an alert arrived.</li></ul><aside>3:00-4:00. Network APIs and system thinking. Show API log provenance. All four adapters have decision roles. Portal requests were observed, but backend authentication still returns 401; local fixture demonstration is valid and labelled. Raw API evidence differs from simulated timeline. Reconnect nudge is proposed.</aside><footer>Synthetic demonstration · 4 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Reproduced simulation results</h1><p class="subtitle">Two full runs with identical outcomes</p><ul><li>25 of 26 alarms verified.</li><li>7 people to contact against a 26-person call-everyone baseline.</li><li>8 simulated minutes median among verified cases.</li><li>One unresolved case remains assigned to field support.</li></ul><aside>4:00-4:50. Value. Source is simulation-results.json. The call-everyone baseline is an assumption; clients, recovery effects and replies are synthetic. Five remote recoveries depend on simulated nudge/device actions. Actual savings require a pilot.</aside><footer>Synthetic demonstration · 5 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Built to keep uncertainty visible</h1><p class="subtitle">Technical execution, access boundaries and deployment</p><ul><li>Unverified cases stay open; failed tests retain an owner.</li><li>Public demo uses synthetic data and disables external ingestion.</li><li>Restricted mode separates operator access and signal ingestion.</li><li>Container recipe, CI, security tests and repeatable rehearsals.</li></ul><aside>4:50-5:40. Technical quality. Explain request limits, validation, security headers, server-only credentials and the offline map. A single-process resettable demo is not a production alarm platform. Container runtime and full browser QA still require independent verification; refer to the release report.</aside><footer>Synthetic demonstration · 6 / 7</footer></section>
+<section class="slide"><div class="brand">NOVASYNC / TELSTRA IOT FEST 2026</div><h1>Provider pilot and commercial model</h1><p class="subtitle">Validate the workflow with one provider and a few postcodes</p><ul><li>Run alongside existing monitoring with an approved test feed.</li><li>Measure verification time, operator minutes and follow-up visits.</li><li>Test a per-device subscription against measured operating savings.</li><li>Ask Telstra for sandbox access and an agreed recovery integration.</li></ul><aside>5:40-7:00. Commercial thinking and scale. Start with one provider and a few postcodes in shadow mode. An illustrative 500-device cohort at AUD 0.50/device/month is AUD 250 monthly revenue, not a validated price. Integration and API costs must be measured. Avoid invented TAM. Ask for one provider introduction and a technical integration discussion. Finish: verify the alarm, own the exception.</aside><footer>Synthetic demonstration · 7 / 7</footer></section></main>
+  <nav aria-label="Presentation controls">
+    <button id="previous">Previous</button>
+    <button id="next">Next</button>
+    <button id="notes">Notes</button>
+    <a id="console" href="/console" target="_blank" rel="noopener">Open console</a>
+  </nav>
+  <script>
+    if (location.protocol === 'file:') {
+      document.querySelector('#console').href = 'http://127.0.0.1:8000/console';
+    }
+    const slides = [...document.querySelectorAll('.slide')];
+    let index = 0;
+
+    function show(next) {
+      index = Math.max(0, Math.min(slides.length - 1, next));
+      slides.forEach((slide, slideIndex) => {
+        slide.classList.toggle('active', slideIndex === index);
+      });
+      document.querySelector('#previous').disabled = index === 0;
+      document.querySelector('#next').disabled = index === slides.length - 1;
+    }
+
+    document.querySelector('#previous').onclick = () => show(index - 1);
+    document.querySelector('#next').onclick = () => show(index + 1);
+    document.querySelector('#notes').onclick = () => document.body.classList.toggle('notes');
+    document.addEventListener('keydown', event => {
+      if (['ArrowRight', 'ArrowLeft', ' '].includes(event.key)) {
+        event.preventDefault();
+        show(index + (event.key === 'ArrowLeft' ? -1 : 1));
+      }
+      if (event.key.toLowerCase() === 'n') document.body.classList.toggle('notes');
+    });
+    show(0);
+  </script>
+</body>
+</html>

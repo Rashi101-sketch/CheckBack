@@ -202,11 +202,11 @@ def build_slides(metrics):
                         f'<h1>{html.escape(slide["title"])}</h1><p class="subtitle">{html.escape(slide["subtitle"])}</p>'
                         + '<ul>' + ''.join(f'<li>{html.escape(item)}</li>' for item in slide['items']) + '</ul>'
                         + f'<aside>{html.escape(slide["notes"])}</aside><footer>Synthetic demonstration · {index + 1} / {len(slides)}</footer></section>')
-    save(document, "pitch.pdf")
+    save(document, "pitch-v2.pdf")  # first-prototype deck; the v3 deck is docs/submission/pitch.html
     template = Path(__file__).with_name("pitch-template.html").read_text(encoding="utf-8")
     content = template.replace("__SLIDES__", "\n".join(sections))
-    (OUTPUT / "pitch.html").write_text(content, encoding="utf-8")
-    (ROOT / "docs" / "pitch-notes.md").write_text(
+    (OUTPUT / "pitch-v2.html").write_text(content, encoding="utf-8")
+    (ROOT / "docs" / "pitch-notes-v2.md").write_text(
         "# Seven-minute presentation notes\n\n" + "\n\n".join(
             f"## {slide['title']}\n\n{slide['notes']}" for slide in slides), encoding="utf-8")
 
