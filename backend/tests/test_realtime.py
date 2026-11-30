@@ -31,6 +31,13 @@ def test_websocket_views_and_chapter_jumps():
             assert family["view"] == "family" and len(family["steps"]) == 3
 
         assert client.post("/api/sim/chapter", json={"id": "nope"}).status_code == 422
+        # The live snapshot carries call summaries only; one call's bodies come on demand.
+        row = client.get("/api/state").json()["api_log"][0]  # the outage jump rebuilt the world
+        assert "response" not in row
+        full = client.get(f"/api/telstra/calls/{row['id']}").json()
+        assert full["id"] == row["id"] and "response" in full
+        assert client.get("/api/telstra/calls/999999").status_code == 404
+
         # Live check refuses politely when the server has no sandbox credentials (tests run offline).
         assert client.post("/api/telstra/live-check").status_code == 409
 

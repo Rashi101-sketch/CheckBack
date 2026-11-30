@@ -21,7 +21,7 @@ export const PROPOSED = [
   { name: "Outage areas as polygons", ask: "Return affected_area for every record (the sandbox sends none).", why: "Match alarms to an outage precisely instead of by postcode." },
 ];
 
-function Json({ text }: { text: string | null }) {
+function Json({ text }: { text: string | null | undefined }) {
   if (!text) return <div className="text-slate-400">–</div>;
   let pretty = text;
   try {
@@ -34,10 +34,16 @@ function Json({ text }: { text: string | null }) {
 
 function CallRow({ r }: { r: ApiRow }) {
   const [open, setOpen] = useState(false);
+  const [full, setFull] = useState<ApiRow | null>(null);
   const badge = sourceBadge(r.mode);
+  const toggle = () => {
+    // The live snapshot carries summaries only; fetch this call's bodies when it's opened.
+    if (!open && !full) fetch(`/api/telstra/calls/${r.id}`).then((x) => (x.ok ? x.json() : null)).then(setFull).catch(() => undefined);
+    setOpen(!open);
+  };
   return (
     <li className="rounded-lg border border-slate-200 bg-white">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 px-3 py-2 text-left">
+      <button onClick={toggle} className="flex w-full items-start gap-2 px-3 py-2 text-left">
         <ChevronRight size={14} className={cx("mt-0.5 shrink-0 text-slate-400 transition", open && "rotate-90")} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
@@ -56,11 +62,11 @@ function CallRow({ r }: { r: ApiRow }) {
         <div className="grid gap-2 border-t border-slate-100 p-3 text-[11px]">
           <div>
             <div className="mb-1 font-semibold text-slate-600">Request</div>
-            <Json text={r.request} />
+            <Json text={full ? full.request : "…"} />
           </div>
           <div>
             <div className="mb-1 font-semibold text-slate-600">Response</div>
-            <Json text={r.response} />
+            <Json text={full ? full.response : "…"} />
           </div>
           <div className="text-slate-400">Correlation ID {r.correlation_id}. Tokens are never logged.</div>
         </div>

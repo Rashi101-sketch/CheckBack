@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from fastapi import WebSocket
 
-PUSH_INTERVAL = 0.25
+PUSH_INTERVAL = 0.5  # at most two pushes a second: smooth enough, and light on venue Wi-Fi
 
 
 class Hub:
@@ -47,8 +47,8 @@ class Hub:
         changed = version != self._last_version
         if not changed and not (running and now - self._last_push >= 1.0):
             return
-        if now - self._last_push < PUSH_INTERVAL and not changed:
-            return
+        if now - self._last_push < PUSH_INTERVAL:
+            return  # changes since the last push go out in the next one
         self._last_version, self._last_push = version, now
         cache: dict[tuple[str, str], Any] = {}
         dead: list[WebSocket] = []
@@ -61,7 +61,11 @@ class Hub:
             except Exception:  # noqa: BLE001 - a closed or slow socket is dropped
                 dead.append(ws)
         for ws in dead:
+            # Close it, don't just forget it: otherwise the browser believes it's still connected,
+            # never reconnects or falls back to polling, and its screen freezes.
             self.disconnect(ws)
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(ws.close(code=1011), timeout=1.0)
 
 
 hub = Hub()

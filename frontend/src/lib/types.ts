@@ -109,8 +109,8 @@ export interface ApiRow {
   correlation_id: string;
   mode: string;
   summary: string;
-  request: string | null;
-  response: string | null;
+  request?: string | null;  // only from /api/telstra/calls/{id}
+  response?: string | null;
 }
 
 export interface Message {

@@ -301,6 +301,16 @@ async def copilot_ask(body: CopilotQuestion) -> dict:
     return await copilot.ask(world, body.question, history)
 
 
+@app.get("/api/telstra/calls/{call_id}")
+async def telstra_call(call_id: int) -> dict:
+    """One logged Telstra call with its request and response bodies (no credentials are ever logged)."""
+    async with world.lock:
+        row = world.store.one("SELECT * FROM api_log WHERE id = ?", (call_id,))
+    if not row:
+        raise HTTPException(404, "No such call")
+    return row
+
+
 @app.post("/api/telstra/live-check")
 async def live_check() -> dict:
     """Call all four Telstra APIs now and return the real answers (for the API inspector)."""

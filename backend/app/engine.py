@@ -977,7 +977,10 @@ class Engine:
             "cases": cases,
             "location_checks": lv,
             "events": self.store.q("SELECT * FROM events ORDER BY id DESC LIMIT 150"),
-            "api_log": self.store.q("SELECT * FROM api_log ORDER BY id DESC LIMIT 100"),
+            # Bodies stay out of the live snapshot (it goes out twice a second); the inspector
+            # fetches one call's request and response when it's expanded.
+            "api_log": self.store.q("SELECT id, sim_ts, api, method, path, status, ms, correlation_id, mode, "
+                                    "summary FROM api_log ORDER BY id DESC LIMIT 100"),
             "messages": self.store.q("SELECT * FROM messages ORDER BY id DESC LIMIT 80"),
             "metrics": self.metrics(),
             "pipeline": self.pipeline(),
