@@ -1,6 +1,6 @@
 import L from "leaflet";
-import { useEffect, useMemo, useState } from "react";
-import { Circle, MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Circle, MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { deviceGroups, GROUPS } from "../lib/format";
 import type { Snapshot } from "../lib/types";
 
@@ -36,32 +36,78 @@ function buildIcon(hex: string, opts: { big: boolean; pulse: boolean; selected: 
   });
 }
 
-function KeepSized({ extra }: { extra: [number, number][] }) {
+function viewBounds(extra: [number, number][]) {
+  const bounds = L.latLngBounds(AREA_BOUNDS.getSouthWest(), AREA_BOUNDS.getNorthEast());
+  for (const p of extra) bounds.extend(p);
+  return bounds;
+}
+
+function KeepSized({ extra, moved, wheelOnClick }: { extra: [number, number][]; moved: MutableRefObject<boolean>; wheelOnClick: boolean }) {
   // Leaflet measures its box once. Re-measure whenever the layout changes it, and keep the whole
-  // area (plus any open search area, like Ken's in the city) in view until the user moves the map.
+  // area (plus any open search area, like Ken's in the city) in view until the user moves or zooms.
   const map = useMap();
   const key = extra.map((p) => p.join(",")).join(";");
   useEffect(() => {
-    let userMoved = false;
-    const mark = () => { userMoved = true; };
-    map.on("dragstart", mark);
-    map.getContainer().addEventListener("wheel", mark, { passive: true });
-    const bounds = L.latLngBounds(AREA_BOUNDS.getSouthWest(), AREA_BOUNDS.getNorthEast());
-    for (const p of extra) bounds.extend(p);
+    const el = map.getContainer();
+    const mark = () => { moved.current = true; };
+    // Embedded maps (landing page, story) only take the scroll wheel after a click, so scrolling
+    // the page doesn't get stuck zooming the map.
+    const wheelOn = () => { if (wheelOnClick) map.scrollWheelZoom.enable(); };
+    const wheelOff = () => { if (wheelOnClick) map.scrollWheelZoom.disable(); };
+    el.addEventListener("pointerdown", mark);
+    el.addEventListener("pointerdown", wheelOn);
+    el.addEventListener("mouseleave", wheelOff);
+    el.addEventListener("wheel", mark, { passive: true });
+    const bounds = viewBounds(extra);
     const fit = () => {
       map.invalidateSize({ pan: false });
-      if (!userMoved) map.fitBounds(bounds, { padding: [24, 24], animate: false });
+      if (!moved.current) map.fitBounds(bounds, { padding: [24, 24], animate: false });
     };
     fit();
     const ro = new ResizeObserver(fit);
-    ro.observe(map.getContainer());
+    ro.observe(el);
     return () => {
       ro.disconnect();
-      map.off("dragstart", mark);
-      map.getContainer().removeEventListener("wheel", mark);
+      el.removeEventListener("pointerdown", mark);
+      el.removeEventListener("pointerdown", wheelOn);
+      el.removeEventListener("mouseleave", wheelOff);
+      el.removeEventListener("wheel", mark);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key]);
+  return null;
+}
+
+const RESET_ICON =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:middle;margin-top:-3px" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3"/></svg>';
+
+function ResetControl({ onReset }: { onReset: (map: L.Map) => void }) {
+  // A standard Leaflet button under + and -, so it looks and stacks like the zoom buttons.
+  const map = useMap();
+  const cb = useRef(onReset);
+  cb.current = onReset;
+  useEffect(() => {
+    const Ctl = L.Control.extend({
+      onAdd() {
+        const bar = L.DomUtil.create("div", "leaflet-bar leaflet-control");
+        const a = L.DomUtil.create("a", "", bar) as HTMLAnchorElement;
+        a.href = "#";
+        a.title = "Reset view";
+        a.setAttribute("role", "button");
+        a.setAttribute("aria-label", "Reset view");
+        a.innerHTML = RESET_ICON;
+        L.DomEvent.disableClickPropagation(bar);
+        L.DomEvent.on(a, "click", (e) => {
+          L.DomEvent.preventDefault(e);
+          cb.current(map);
+        });
+        return bar;
+      },
+    });
+    const ctl = new Ctl({ position: "topright" });
+    ctl.addTo(map);
+    return () => { ctl.remove(); };
+  }, [map]);
   return null;
 }
 
@@ -79,9 +125,10 @@ export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
   s: Snapshot;
   selectedCase: number | null;
   onSelectCase: (id: number) => void;
-  minimal?: boolean; // embedded previews: no zoom buttons, no legend
+  minimal?: boolean; // embedded previews: no legend, wheel zoom only after a click
 }) {
   const [tiles, setTiles] = useState(true);
+  const moved = useRef(false);
   const views = useMemo(() => deviceGroups(s), [s]);
   const clients = useMemo(() => new Map(s.clients.map((c) => [c.id, c])), [s.clients]);
   const outages = s.outages.filter((o) => o.state_now !== "upcoming");
@@ -105,8 +152,27 @@ export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
 
   return (
     <div className="relative h-full overflow-hidden rounded-xl shadow-card ring-1 ring-slate-200/70 dark:ring-white/10">
-      <MapContainer center={FOOTSCRAY} zoom={14} zoomSnap={0.5} scrollWheelZoom={!minimal} zoomControl={!minimal} className="h-full w-full bg-slate-100 dark:bg-white/10" attributionControl>
-        <KeepSized extra={extra} />
+      <MapContainer
+        center={FOOTSCRAY}
+        zoom={14}
+        zoomSnap={0.5}
+        minZoom={10}
+        maxZoom={19}
+        scrollWheelZoom={!minimal}
+        doubleClickZoom
+        touchZoom
+        zoomControl={false}
+        className="h-full w-full bg-slate-100 dark:bg-white/10"
+        attributionControl
+      >
+        <ZoomControl position="topright" />
+        <ResetControl
+          onReset={(map) => {
+            moved.current = false;
+            map.fitBounds(viewBounds(extra), { padding: [24, 24] });
+          }}
+        />
+        <KeepSized extra={extra} moved={moved} wheelOnClick={minimal} />
         <FlyTo target={target} />
         {tiles && (
           <TileLayer
@@ -182,7 +248,7 @@ export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
         ))}
       </div>}
       {!tiles && (
-        <div className="absolute right-2 top-2 z-[400] rounded bg-white/90 px-2 py-1 text-[11px] text-slate-500 shadow-sm dark:bg-slate-900/90 dark:text-slate-400">Offline map: positions only</div>
+        <div className="absolute left-2 top-2 z-[400] rounded bg-white/90 px-2 py-1 text-[11px] text-slate-500 shadow-sm dark:bg-slate-900/90 dark:text-slate-400">Offline map: positions only</div>
       )}
     </div>
   );
