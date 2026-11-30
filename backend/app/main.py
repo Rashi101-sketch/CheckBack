@@ -277,6 +277,30 @@ async def go_to_chapter(body: Chapter) -> dict:
         return {"chapter": body.id, "now": iso(world.clock.now())}
 
 
+class CopilotQuestion(Input):
+    question: str = Field(min_length=1, max_length=600)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
+
+
+@app.get("/api/copilot")
+async def copilot_info() -> dict:
+    from . import copilot
+    return {"claude": copilot.claude_available(), "model": copilot.MODEL, "suggestions": copilot.SUGGESTIONS}
+
+
+@app.post("/api/copilot")
+async def copilot_ask(body: CopilotQuestion) -> dict:
+    """Ask the Recovery Copilot. It reads data and writes drafts; people approve every action.
+
+    The demo lock is not held for the whole answer (a Claude call can take seconds), so the simulation
+    keeps running; each tool reads a consistent snapshot on its own.
+    """
+    from . import copilot
+    history = [{"role": h.get("role", "user"), "content": h.get("content", "")[:2000]}
+               for h in body.history if h.get("role") in ("user", "assistant")]
+    return await copilot.ask(world, body.question, history)
+
+
 @app.post("/api/telstra/live-check")
 async def live_check() -> dict:
     """Call all four Telstra APIs now and return the real answers (for the API inspector)."""

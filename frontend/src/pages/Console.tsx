@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ApiInspector } from "../components/ApiInspector";
 import { CaseDrawer } from "../components/CaseDrawer";
+import { CopilotButton, CopilotPanel } from "../components/CopilotPanel";
 import { Counters } from "../components/Counters";
 import { FleetMap } from "../components/FleetMap";
 import { PhonesModal } from "../components/PhonesModal";
@@ -19,6 +20,7 @@ export default function Console() {
   const [selected, setSelected] = useState<number | null>(null);
   const [inspector, setInspector] = useState(false);
   const [phones, setPhones] = useState(false);
+  const [copilot, setCopilot] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   return (
@@ -52,6 +54,7 @@ export default function Console() {
       {s && selected !== null && <CaseDrawer caseId={selected} s={s} onClose={() => setSelected(null)} onError={setToast} />}
       {s && inspector && <ApiInspector s={s} onClose={() => setInspector(false)} />}
       {s && phones && <PhonesModal s={s} onClose={() => setPhones(false)} />}
+      {s && (copilot ? <CopilotPanel onClose={() => setCopilot(false)} onOpenCase={setSelected} /> : <CopilotButton onClick={() => setCopilot(true)} />)}
       <Toast message={toast} onDone={() => setToast(null)} />
     </div>
   );

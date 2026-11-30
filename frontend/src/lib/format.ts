@@ -86,6 +86,7 @@ export const SOURCE_STYLE: Record<string, string> = {
   "SMS to family": "bg-amber-50 text-amber-700 ring-amber-200",
   Person: "bg-orange-50 text-orange-700 ring-orange-200",
   "CheckBack rules": "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  "Recovery Copilot": "bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200",
 };
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
