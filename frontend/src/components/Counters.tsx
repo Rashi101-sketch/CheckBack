@@ -15,9 +15,9 @@ export function Counters({ s }: { s: Snapshot }) {
   const counts = new Map<Group, number>();
   for (const v of views) counts.set(v.group, (counts.get(v.group) || 0) + 1);
   const phase = phaseOf(s);
-  const m = s.metrics;
-  const affected = m?.potentially_affected || 0;
-  const protectedN = m?.protected || 0;
+  // Same population as the tiles: every alarm with a case (outage-affected, plus any unexplained silence).
+  const affected = views.filter((v) => v.case).length;
+  const protectedN = counts.get("protected") || 0;
   const pct = affected ? Math.round((protectedN / affected) * 100) : 0;
   const sinceRestore = phase === "recovery" || phase === "settled" ? minutesBetween(s.scenario.outage_end, s.now) : null;
   const inArea = views.filter((v) => v.group !== "outside").length;
@@ -57,7 +57,7 @@ export function Counters({ s }: { s: Snapshot }) {
           <div className="h-full rounded-full bg-protected transition-all duration-700" style={{ width: `${pct}%` }} />
         </div>
         <div className="shrink-0 text-xs tabular-nums text-slate-600">
-          <span className="font-semibold text-protected-ink">{protectedN}</span> of {affected} affected alarms proven protected
+          <span className="font-semibold text-protected-ink">{protectedN}</span> of {affected} alarms on the list proven protected
           {sinceRestore !== null && <span className="text-slate-400"> · {duration(sinceRestore)} since service returned</span>}
         </div>
       </div>

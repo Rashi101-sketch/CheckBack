@@ -53,6 +53,8 @@ export function useLive<T>(view: "console" | "pendant" | "family", id = "", fall
       };
       socket.onerror = () => socket?.close();
     };
+    // First paint over plain HTTP, so a slow socket (venue Wi-Fi, proxies) never leaves a blank screen.
+    fallbackRef.current?.().then((d) => { if (!closed) setData((cur) => cur ?? d); }).catch(() => undefined);
     open();
     return () => {
       closed = true;

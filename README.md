@@ -1,30 +1,45 @@
 # CheckBack
 
-**The network is back. Is the alarm?**
+**When the network comes back, CheckBack makes sure every alarm does too, and that a named person is fixing the ones that don't.**
 
-NovaSync's Telstra IoT Fest 2026 prototype helps personal-alarm teams verify recovery after an outage and give unresolved cases an owner. The project includes a polished landing page, operator console, deterministic recovery simulation, offline presentation, evidence PDFs, deployment recipe and regression tests.
+Team NovaSync's entry for Telstra IoT Fest 2026 (card D1850). Built for personal-alarm providers, on Telstra's four IoT network APIs.
 
-## Start the demonstration
+After a mobile outage, providers told us they call every customer, because the network coming back doesn't mean each alarm did. CheckBack uses Telstra's network signals to work out which alarms were affected, waits for each one to **prove** it works (a fresh test that reached its recipient), fixes what it can remotely, and gives every remaining case to a named person.
 
-With Docker Engine and Compose installed, from this directory:
+## See it
 
-```sh
-docker compose up --build -d
-```
-
-Open **http://localhost:8000/**. Choose **Open demo**, then **Run proof point**. The complete deterministic scenario finishes with 25 of 26 alarms verified and one unresolved case assigned to support. Those are simulated results. Docker execution still needs confirmation in an environment with Docker; source-level checks are recorded in the completion report.
-
-| Route | Purpose |
+| Route | What it is |
 |---|---|
-| `/` | Project landing page and interactive workflow preview |
-| `/console` | Operator workspace, map, case evidence, actions and API log |
-| `/pitch` | Offline-capable presentation with presenter notes |
-| `/api/health` | Service health, mode and version |
-| `/api/config` | Non-sensitive workspace access configuration |
+| `/` | Landing page: the problem, how it works, what each API decides |
+| `/judge` | **Judge mode**: the 3-minute story (Problem → Idea → Demonstrate → Value → Scale) driving the live system. Arrow keys to move; `?step=ken` opens a moment directly |
+| `/console` | Recovery console: map, priority queue, case evidence, Copilot, API inspector, phones |
+| `/proof` | Same outage, three ways |
+| `/report` | Outage report for the provider's manager, with CSV export |
+| `/pendant/D102`, `/family/D102` | A phone becomes Arthur's pendant / his daughter Sam (scan the QR codes in the console) |
+| `/legacy` | The first prototype, kept for comparison |
 
-## Run without Docker
+## What's real and what's simulated
 
-Use Python 3.11+ and Node 22. On Windows:
+| Real | Simulated (and labelled as such) |
+|---|---|
+| All four Telstra APIs, called from our server (verified 30 Nov 2026, see `docs/evidence/live-2026-11-30/`) | The provider's clients and alarms (a synthetic fleet in Footscray) |
+| The outage: the sandbox's own Network Availability record for Footscray 3011, read at startup | The outage moving from current to past (the sandbox record is always current) |
+| Location Verification TRUE / FALSE / PARTIAL and Location Retrieval areas, chosen by the sandbox's test numbers | Loss-of-connectivity events (the sandbox accepts subscriptions but never posts events), sent in Telstra's documented format |
+| Offline mode replays the **recorded** sandbox answers (`backend/app/fixtures/sandbox.json`) | People's replies when no phone is playing them; the reconnect nudge (a proposed API) |
+
+## The demo story (one run, same every time)
+
+47 Telstra alarms in Footscray are affected, 5 more are on another network. **46 of 47 are proven protected, with 6 people needed, versus calling all 53** (median 8 simulated minutes after restore).
+
+- **Ken**: his pendant goes silent during the outage, but Location Verification says FALSE, Location Retrieval finds it in the CBD, and Network Availability shows no outage there. So a person checks on him now, instead of waiting hours.
+- **Arthur**: stuck after the outage. CheckBack drafts a text to his daughter Sam; an operator approves it; a real phone (Sam) gets the restart steps, a second phone (the pendant) is restarted and pressed, and Arthur turns green.
+- **Margaret**: the restart fails, so she stays open with a named owner (field support).
+- **Rose**: an Ethernet backup keeps her alerts getting through during the outage.
+- **Bill**: on another network, so Telstra can't see him; he waits for his daily test.
+
+## Run it
+
+Python 3.11+ and Node 22. On Windows, from this folder:
 
 ```powershell
 cd backend
@@ -33,52 +48,28 @@ python -m venv .venv
 cd ..\frontend
 npm ci
 cd ..
-.\start-demo.ps1
+.\start-demo.ps1                 # offline: recorded sandbox answers
+.\start-demo.ps1 -Mode live      # live Telstra sandbox (needs the API key in backend\.env)
+.\start-demo.ps1 -Phones         # let phones on the same Wi-Fi open the pendant and family pages
 ```
 
-On Linux/macOS, use `.venv/bin/python` to install backend dependencies, run `npm ci && npm run build` in frontend, and run `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` from backend. Use one worker. The app intentionally rebuilds a synthetic dataset at startup/reset.
+Open http://127.0.0.1:8000/judge. With Docker: `docker compose up --build -d`. Hosted: see [docs/deployment.md](docs/deployment.md) (Render blueprint in `render.yaml`).
 
-## One clear proof point
+**Keys** (never commit them; `backend/.env` is git-ignored):
+- `TELSTRA_CLIENT_ID` / `TELSTRA_CLIENT_SECRET`: the TDev sandbox API key. The server fetches its own tokens.
+- `ANTHROPIC_API_KEY` (optional): switches the Recovery Copilot from rules to Claude Opus 5.5. Without it the Copilot still answers, using the same read-only tools.
 
-The same outage is shown three ways: wait for a scheduled check, contact all 26 potentially affected clients, or use CheckBack's network context and fresh-test evidence to identify seven people needing contact. Two deterministic rehearsals reproduce 14 verified automatically including backup, five after simulated remote actions, six after guided restarts and one unresolved case. The median among verified cases is eight simulated minutes after restoration. The comparison baseline assumes calling everyone affected; actual savings need a pilot.
+## How it's built
 
-Joan demonstrates an automatic test, Arthur demonstrates family receipt confirmation, Margaret demonstrates a failed test with a named follow-up owner, Ken demonstrates unexplained loss outside the outage, and Rose demonstrates an independently verified Ethernet backup.
+- **Backend** (`backend/app`): FastAPI. `telstra.py` (the four API adapters with an inspector log), `replay.py` (recorded sandbox answers), `scenario.py` (fleet and story), `engine.py` (Signal → Insight → Decision → Action → Verify, the recovery ladder, priority, owners, provenance), `sim.py` (device behaviour, people, phone twins), `copilot.py` (read-only tools, Claude or rules), `realtime.py` (WebSocket live updates).
+- **Frontend** (`frontend/src`): React + TypeScript + Tailwind, Leaflet maps, live updates over WebSocket with polling fallback.
+- **Tests**: `cd backend; .\.venv\Scripts\python.exe -m pytest -q` (49 tests, including the full scenario, the phone-driven live moment and the Copilot). `scripts/rehearse.py` checks two runs give identical results. `scripts/smoke_telstra.py --api all ...` checks the live sandbox.
 
-## APIs and honesty about evidence
+## More
 
-Loss of Connectivity opens a case; Network Availability supplies outage context; Location Verification checks exposure; Location Retrieval supports investigation. A provider test receipt verifies recovery. Location or reconnection alone cannot verify safety.
+- [v3 spec and wireframes](docs/v3-spec.md) · [Live API evidence](docs/evidence/live-2026-11-30/README.md) · [51-scenario sandbox audit](docs/api-audit-2026-11-29.md)
+- [Demo runbook](docs/demo-runbook.md) · [Pitch story](docs/pitch-story-v3.md) · [Video script](docs/video-script.md)
+- [Deployment](docs/deployment.md) · [Security](SECURITY.md)
+- First-prototype materials (superseded by v3): `docs/submission/`, `docs/architecture.md`, `docs/use-case-and-impact.md`, `docs/commercial-model.md`
 
-The portal audit exercised 51 scenarios across the four APIs. Direct backend requests on the user's terminal reached the gateway but returned 401; current authentication and real carrier callbacks remain unverified. Logs identify `live`, `live partial`, `live + simulated timeline`, local fixtures, failed requests with fallback and proposed actions separately. The accelerated console deliberately uses a synthetic timeline; raw Network Availability is the adapter default.
-
-All bundled clients, feeds, outage timing, recovery effects, messages and replies are synthetic. Reconnect nudge is a proposed API. The location sandbox returns fixed sample data and is not production tracking. Nothing in this prototype certifies an alarm or person's welfare.
-
-## Security and deployment
-
-Public deployment defaults to fixture-only synthetic mode with external ingestion disabled. Restricted deployment requires a server-side operator key; ingestion uses a separate key. Requests have bounded bodies, rates and inputs, with security headers and host/origin checks. Credentials stay outside Git and frontend assets. See [SECURITY.md](SECURITY.md) and [deployment instructions](docs/deployment.md). This is a resettable demo, not a production monitoring system.
-
-## Verify
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\rehearse.py
-cd ..\frontend
-npm run build
-```
-
-CI runs the same checks on Ubuntu. Live checks must use authorised current credentials. From backend, `python scripts/smoke_telstra.py --api network --suburb Footscray --state VIC --postcode 3011` fails if fallback is used. A supplied `TELSTRA_ACCESS_TOKEN` overrides OAuth; use its raw value privately. Never put credentials in chat, a URL or Git.
-
-## Judge-facing materials
-
-- [Judging evidence and session availability](docs/judging-and-session-review.md)
-- [Architecture](docs/architecture.md) and [diagram PDF](docs/submission/architecture.pdf)
-- [API/signal behaviour](docs/apis-and-signals.md) and [51-scenario audit](docs/api-audit-2026-11-29.md)
-- [Use case and impact](docs/use-case-and-impact.md)
-- [Commercial assumptions and pilot](docs/commercial-model.md)
-- [Demo runbook](docs/demo-runbook.md) and [presentation notes](docs/pitch-notes.md)
-- [Pitch PDF](docs/submission/pitch.pdf) and [HTML slides](docs/submission/pitch.html)
-- [Submission handoff](docs/submission.md) and [completion checklist](docs/completion-plan.md)
-
-Regenerate materials with `python tools/build_submission.py` after installing `tools/requirements.txt`. Create a clean source package with Git history using `python tools/package_submission.py --output PATH_TO_ZIP` after committing. The package excludes credentials and dependencies.
-
-Built by Rashi Verma, Shivendra Prasad and Sonal Verma. Independent hackathon entry; no provider endorsement or production affiliation is implied.
+Built by Rashi Verma, Shivendra Prasad and Sonal Verma. Independent hackathon entry; synthetic data only; no provider endorsement is implied. Nothing in this prototype certifies an alarm or a person's welfare.

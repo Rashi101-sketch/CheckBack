@@ -1,47 +1,47 @@
-# Demonstration and submission runbook
+# Demo runbook (v3)
 
-## Start
+## Before you present (10 minutes before)
 
-Run `./start-demo.ps1` from the repository root after installing dependencies as described in README. Alternatively use `docker compose up --build -d` on a machine with Docker. Open `/` for the landing page, `/console` for operations and `/pitch` for the presentation. Default local port is 8000. Keep the server running.
+1. Laptop on the venue Wi-Fi **or** your phone's hotspot. Both phones join the same network as the laptop.
+2. Start the server:
+   - With internet and the Telstra key in `backend\.env`: `.\start-demo.ps1 -Mode live -Phones`
+   - Without reliable internet: `.\start-demo.ps1 -Phones` (recorded sandbox answers; the story is identical)
+3. Open `http://127.0.0.1:8000/console` and click **Phones**. Scan:
+   - QR 1 with **phone A** → it becomes Arthur's pendant.
+   - QR 2 with **phone B** → it becomes Sam, his daughter.
 
-The local map is the default; internet tiles are optional. The bundled dataset is synthetic and disposable. Public hosting must use the deployment settings in `deployment.md`.
+   Both pages say they are playing their role; the console's activity feed logs it.
+4. Open `http://127.0.0.1:8000/judge` in a full-screen window (F11). Arrow keys move through the story.
+5. Hosted backup: the Render link (if deployed) opened once to wake it up.
 
-## Two-minute proof point
+If something goes wrong: the reset button in the console's timeline, or any `/judge?step=…` link, puts the demo back at a known moment. Every step can be shown again in the same way.
 
-1. Show the landing-page question: the network is back, but is the alarm?
-2. Open `/console` and click **Run proof point**. This resets and runs the entire deterministic simulation, then pauses. It uses local fixtures and is disabled in live sandbox mode.
-3. Show **Same outage, three ways**: 25 of 26 confirmed, seven people to contact and one unresolved case. The comparison baseline assumes contacting all 26 potentially affected clients.
-4. Open Joan: a qualifying test reached the centre. Open Arthur: family receipt confirmation was required after a guided restart. Open Margaret: a failed test keeps the case open with Field support - R. Patel.
-5. Show the API log. Explain how outage, loss and location signals changed decisions. Distinguish local fixtures and simulated actions from actual sandbox requests. A reconnect never verifies recovery.
-6. Finish with the single-provider shadow-pilot ask. Do not claim achieved customer savings or production readiness.
+## The 3-minute story (judge mode)
 
-## Dynamic walkthrough
+| Step | Say (one or two sentences) | On screen |
+|---|---|---|
+| Problem | "After an outage, providers told us they call every customer, because the network coming back doesn't mean the alarm did." | Big statement |
+| Idea | "Imagine if every alarm had to prove it works, and every one that doesn't had a named person on it." | Signal → Verify |
+| Before | "One provider's alarms in Footscray, all checked in. Most on Telstra, five on another network." | Map, counters |
+| Outage | "Telstra's Network Availability API reports this outage. It's the sandbox's own record, live. Loss of Connectivity tells us exactly which alarm SIMs dropped." | Grey pins, API cards |
+| Ken | "Ken's pendant goes silent. Three Telstra APIs say he's not in the outage, he's in the city, and there's no outage there. So a person calls his wife now, instead of waiting hours." | Ken red, CBD area on the map |
+| Restore | "Service is back. Reconnecting isn't enough: only a fresh test that reaches someone counts." | Counters turn green |
+| Recovery (live moment) | "Arthur's pendant is stuck. CheckBack drafted a text to his daughter Sam; I approve it." Click **Approve**. Phone B shows the steps. Teammate holds phone A, taps **Restart pendant**, waits for green, taps **SOS/TEST**. Phone B: **Yes, I got the test**. "Arthur is protected." | Arthur turns green |
+| Proof | "Same outage, three ways: unknown for a day; call all 53; or six people, each named." | Proof cards |
+| Scale | "Pilot ask: one Victorian provider, three postcodes, three months, alongside their current process." | From → to, pilot |
 
-Reset, choose 240x, leave **Scripted replies** on, click Outage start and Play. Show incident creation. At 05:40, Ken's loss outside the outage demonstrates a separate location investigation. Click Restore to move close to 07:00; let the recovery ladder run. Show automatic tests, independent Ethernet backup, family confirmation and the unresolved exception.
+No phones, or a phone fails? On the Recovery step press **No phones? Simulate it**: the same flow runs with simulated people (about 10 seconds).
 
-For hands-on operator actions, turn Scripted replies off. Record reached/unreachable, restart, failed test, ownership or notes in the case detail. Closing remains blocked until a qualifying confirmed test exists.
+## Questions judges may ask
 
-## Seven-minute pitch
+- **What's live?** Open the console's **API inspector**: every call is badged *Live sandbox*, *Recorded sandbox* or *Simulated*. The **Run live check** button calls all four APIs on the spot.
+- **What does the AI do?** Open **Ask the Copilot** → "Why is Ken on the list?". Every tool call is shown. It reads data and writes drafts; it can't send or close anything. (Claude with a key; rules without one.)
+- **How would a provider adopt it?** Shadow pilot: CheckBack reads their test feed and Telstra's signals, and suggests; their staff still decide. `/report` is what their manager gets after each outage.
+- **What would you need from Telstra?** The **APIs we propose** tab in the inspector: reconnect nudge, back-online event, settable detection time, outage webhooks, outage polygons.
 
-Open `/pitch`. Arrow keys change slides; N toggles presenter notes. The deck follows problem, idea, demonstration, value, technical credibility and scale/pilot. The HTML also works as an offline file; its Open console link points to localhost:8000/console in that mode. The PDF is the sharing copy. Rehearse with `docs/pitch-notes.md`.
-
-## Sandbox checks
-
-Credentials stay in the ignored backend/.env or the terminal environment. A raw TELSTRA_ACCESS_TOKEN takes precedence over OAuth. Match the account, selected API key and full endpoint from the portal. The official event page has separate Australian and international account instructions; international participants may need to accept the hackathon account invitation and select its key. This is a setup path to verify, not a proven explanation for the current 401.
-
-From backend, with TELSTRA_MODE=live:
+## Checks after any code change
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api network --suburb Footscray --state VIC --postcode 3011
-.\.venv\Scripts\python.exe scripts\smoke_telstra.py --api location --msisdn YOUR_AUTHORISED_SANDBOX_NUMBER
+cd backend; .\.venv\Scripts\python.exe -m pytest -q; .\.venv\Scripts\python.exe scripts\rehearse.py
+cd ..\frontend; npm run build
 ```
-
-`--api all` additionally creates a subscription and requires `--callback YOUR_HTTPS_CALLBACK`. A successful subscription is not callback-delivery evidence. The sandbox is stateless. No carrier callback, production location access or successful backend authentication is claimed. See the API audit for the 51 portal presets.
-
-## Verify locally
-
-Run the backend tests, frontend production build and `backend/scripts/rehearse.py` after changes. Rehearsals use their own temporary database. Check HTTP routes and the full UI on the presentation computer. CI performs automated checks; its online execution is a separate result.
-
-## Before Mark Complete
-
-Use the existing NovaSync D1850 card. Supply an accessible package link, API description, elevator pitch and confirmed finale availability. Test the link from another browser/account. Include the architecture, API behaviour, impact summary, slides, source and this live-demo runbook. Recording a video is optional when a live demonstration is accepted; no recording is included here. Completing source code does not submit the portal form.
