@@ -89,7 +89,9 @@ Then open http://127.0.0.1:8000. The script builds the web app first; add `-NoBu
 
 ## Connect a provider (operations mode)
 
-CheckBack takes three inputs. Nothing else is needed to run a real fleet.
+CheckBack accepts three inputs for evaluating a provider fleet. A production pilot also needs messaging delivery, access controls and carrier approval. Reconnect nudges are proposed; device commands and SMS delivery are not connected. Operations mode creates manual guidance tasks and preserves drafts instead of claiming those actions were sent.
+
+Use a dedicated persistent `CHECKBACK_DB` for each provider fleet. Operations startup preserves cases, messages, device test history and queued work. A database with a different set of device IDs, SIM numbers or device-to-client assignments is rejected without deleting it. Demo startup still resets its disposable database; never point the demo at the provider database.
 
 **1. The fleet: a CSV, one row per alarm.** Most monitoring platforms can export this.
 
@@ -142,7 +144,7 @@ curl.exe -X POST http://127.0.0.1:8000/api/device-signals -H "Content-Type: appl
 | Location Verification TRUE / FALSE / PARTIAL and Location Retrieval areas, chosen by the sandbox's test numbers | Loss events: the sandbox accepts subscriptions but never sends events, so they're sent in Telstra's documented format |
 | The Copilot's Gemini answers | People's replies when no phone is playing them; the reconnect nudge (a proposed API) |
 
-In operations mode, nothing in the right-hand column is simulated.
+Operations mode waits for provider signals and human replies. Without a messaging integration, drafts remain unsent and operators must contact families using their existing platform. Live API failures still fall back to recorded answers, so this mode remains an integration prototype until that behaviour and family access controls are hardened.
 
 ## Project layout
 
@@ -150,7 +152,7 @@ In operations mode, nothing in the right-hand column is simulated.
 backend/app/      engine.py (recovery engine) · telstra.py (API adapters) · fleet.py (CSV loader)
                   ops.py (operations mode) · copilot.py (Gemini + rules) · realtime.py (WebSocket)
                   store.py (SQLite) · security.py · scenario.py + sim.py (demo story only)
-backend/tests/    52 tests · backend/scripts/ rehearse.py, smoke_telstra.py, capture_fixtures.py
+backend/tests/    55 tests · backend/scripts/ rehearse.py, smoke_telstra.py, capture_fixtures.py
 frontend/src/     pages/ (landing, console, story, proof, report, architecture, deck, phones) · components/
 examples/         fleet-example.csv
 docs/             architecture, commercial model, API evidence, demo runbook, Q&A, submission pack
@@ -163,7 +165,7 @@ cd backend; .\.venv\Scripts\python.exe -m pytest -q; .\.venv\Scripts\python.exe 
 cd ..\frontend; npm run build
 ```
 
-The 52 tests cover the full story scenario, the phone-driven live moment, the Copilot, operations mode (fleet import, real-signal flow, demo controls switched off), security and realtime. `rehearse.py` checks that two runs give identical results. `scripts/smoke_telstra.py --api all` checks the live sandbox.
+The 55 tests cover the full story scenario, the phone-driven live moment, the Copilot, operations mode (fleet import, real-signal flow, demo controls switched off, restart persistence, fleet mismatch rejection and unsent actions), security and realtime. `rehearse.py` checks that two runs give identical results. `scripts/smoke_telstra.py --api all` checks the live sandbox.
 
 ## Deploy
 

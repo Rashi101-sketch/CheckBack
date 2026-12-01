@@ -775,6 +775,12 @@ class Engine:
                                "Field support (unassigned)", "Book a technician visit or replacement")
 
     def _queue_nudge(self, case: dict) -> None:
+        if getattr(self.sim, "operations", False):
+            dev = self.device(case["device_id"])
+            self.log("decision", "Reconnect nudge unavailable: proposed API is not connected. Moving to provider guidance.",
+                     dev["id"], case["id"])
+            self._enter_guided(case, dev)
+            return
         self.set_case(case, rung="nudge", rung_started_at=None,
                       next_action="Network nudge queued (paced to protect Telstra's network)")
         self.nudge_queue.append(case["id"])
@@ -789,6 +795,9 @@ class Engine:
             case = self.case(self.nudge_queue.pop(0))
             if not case or case["status"] not in OPEN or case["rung"] != "nudge":
                 continue
+            if getattr(self.sim, "operations", False):
+                self._enter_guided(case, self.device(case["device_id"]))
+                continue
             self.nudge_budget -= 1
             dev = self.device(case["device_id"])
             self.telstra.log_proposed(
@@ -802,6 +811,11 @@ class Engine:
                                f"({len(self.nudge_queue)} still queued at {rate}/min).", dev["id"], case["id"])
 
     def _enter_command(self, case: dict, dev: dict) -> None:
+        if getattr(self.sim, "operations", False):
+            self.log("decision", "Device SMS integration unavailable: no command sent. Moving to provider guidance.",
+                     dev["id"], case["id"])
+            self._enter_guided(case, dev)
+            return
         now = self.clock.now()
         client = self.client_for_device(dev["id"])
         model = DEVICE_MODELS[dev["model"]]
@@ -938,6 +952,8 @@ class Engine:
             return {"ok": True}
 
     async def approve_family_text(self, case_id: int, actor: str = "Operator") -> dict:
+        if getattr(self.sim, "operations", False):
+            return {"ok": False, "error": "SMS delivery integration is not configured. Draft preserved; contact the family through your provider platform."}
         async with self._lock:
             case = self.case(case_id)
             draft = self.store.one("SELECT * FROM messages WHERE case_id = ? AND direction = 'draft' "
