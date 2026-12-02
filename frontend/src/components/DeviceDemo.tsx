@@ -1,0 +1,292 @@
+import { Activity, BatteryCharging, BatteryLow, Check, Loader2, Power, Radio, ShieldCheck, Wifi, Workflow, Wrench, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { cx, sourceBadge } from "../lib/format";
+import type { BatteryAction, BatteryDemo, Device, DeviceConditions, Snapshot } from "../lib/types";
+import { SourceChip } from "./ActivityFeed";
+import "./device-demo.css";
+
+const STAGES: Record<BatteryDemo["stage"], { label: string; hint: string }> = {
+  powering_off: { label: "Powered off", hint: "Waiting for the loss signal." },
+  checking: { label: "Checking the network", hint: "Checking local service availability." },
+  off: { label: "Awaiting power", hint: "Connect the charger to start recovery." },
+  charging: { label: "Charging", hint: "Charging the battery in the accelerated demo." },
+  reconnecting: { label: "Reconnecting", hint: "The alarm is registering on the available connection." },
+  ready: { label: "Online · ready to test", hint: "Press SOS on the device to send a test." },
+  testing: { label: "Checking test", hint: "CheckBack is checking the test signal." },
+  awaiting_fresh_test: { label: "Online · old test rejected", hint: "Send a new test to prove the alarm can reach its recipient." },
+  family: { label: "Awaiting receipt", hint: "Confirm the test arrived in the recovery flow." },
+  verified: { label: "Protection verified", hint: "A fresh test reached the alarm’s intended recipient." },
+  unverified: { label: "Verification pending", hint: "Open the recovery case to review the test result." },
+  device_changed: { label: "Device changed", hint: "Waiting for the device signal to reach CheckBack." },
+  routing: { label: "Choosing the next step", hint: "Choosing a recovery action from the current device state." },
+  attention: { label: "Needs attention", hint: "Restore the device using the controls below." },
+  monitoring: { label: "Connection available", hint: "Change a device condition to try another situation." },
+  sending: { label: "Sending test", hint: "The alarm is preparing a fresh test." },
+  verifying: { label: "Test received", hint: "Checking delivery before completing recovery." },
+  confirming: { label: "Confirming receipt", hint: "Recording the recipient's confirmation." },
+  family_verifying: { label: "Receipt received", hint: "Checking the confirmation before completing recovery." },
+};
+
+const CONTROL_ROWS: { key: keyof DeviceConditions; label: string; Icon: typeof Power; faultWhen?: boolean }[] = [
+  { key: "power", label: "Power", Icon: Power, faultWhen: false },
+  { key: "radio", label: "Mobile radio", Icon: Radio, faultWhen: false },
+  { key: "wifi", label: "Wi-Fi (demo)", Icon: Wifi },
+  { key: "charging", label: "Charger", Icon: BatteryCharging },
+  { key: "low_battery", label: "Low battery", Icon: BatteryLow, faultWhen: true },
+  { key: "damaged", label: "Damage", Icon: Wrench, faultWhen: true },
+];
+
+const WAITING_STAGES = new Set<BatteryDemo["stage"]>([
+  "powering_off", "device_changed", "checking", "routing", "charging", "reconnecting", "sending", "testing", "verifying", "confirming", "family_verifying",
+]);
+
+const EVENT_ICONS: Record<string, typeof Activity> = {
+  action: Power, signal: Radio, insight: Activity, decision: Workflow, message: Check, verified: ShieldCheck,
+};
+
+function DeviceModel({ device, light, pluggedIn, damaged, canTest, onTest }: {
+  device: Device; light: string; pluggedIn: boolean; damaged: boolean; canTest: boolean; onTest: () => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+
+  return (
+    <div
+      ref={stage}
+      className="demo-model-stage"
+      role="group"
+      aria-label="Interactive alarm"
+      onPointerMove={(e) => {
+        if (e.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const { left, width, top, height } = e.currentTarget.getBoundingClientRect();
+        stage.current?.style.setProperty("--tilt-x", `${((top + height / 2 - e.clientY) / height) * 12}deg`);
+        stage.current?.style.setProperty("--tilt-y", `${((e.clientX - left - width / 2) / width) * 18}deg`);
+      }}
+      onPointerLeave={() => {
+        stage.current?.style.removeProperty("--tilt-x");
+        stage.current?.style.removeProperty("--tilt-y");
+      }}
+    >
+      <div className="demo-model-floor" aria-hidden="true" />
+      <div className={cx("demo-model", device.kind === "home_unit" && "demo-model-home", damaged && "demo-model-damaged")} data-light={light}>
+        <div className="demo-model-loop" />
+        <div className="demo-model-shell" />
+        <div className="demo-model-face">
+          <i className="demo-model-led" />
+          <button type="button" className="demo-model-button" aria-label="Send alarm test"
+            title={canTest ? "Send a fresh alarm test" : "The alarm must reconnect before testing"}
+            disabled={!canTest} onClick={onTest}>SOS</button>
+          <div className="demo-model-speaker"><i /><i /><i /><i /><i /></div>
+          {damaged && <span className="demo-model-crack" aria-hidden="true" />}
+        </div>
+        {pluggedIn && <div className="demo-model-cable" />}
+      </div>
+    </div>
+  );
+}
+
+export function DeviceDemo({ device, s, onClose, onCase }: {
+  device: Device;
+  s: Snapshot;
+  onClose: () => void;
+  onCase: (id: number) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const eventList = useRef<HTMLOListElement>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const demo = s.battery_demos?.[device.id];
+  const stage = demo?.stage;
+  const recoveryCase = s.cases.find((item) => item.id === demo?.case_id);
+  const rejected = stage === "awaiting_fresh_test";
+  const defaultStatus = stage ? STAGES[stage] : { label: device.connected ? "Checked in" : "Offline",
+    hint: "Change a device condition. Recovery runs automatically once restored." };
+  const status = demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Restored · checking delivery", hint: "A fresh delivery test starts automatically." } :
+    demo?.auto_receipt_pending ? { label: "Awaiting simulated receipt", hint: "The simulated family contact will confirm delivery automatically." } : defaultStatus;
+  const client = s.clients.find((c) => c.id === device.client_id)!;
+  const activeHere = Boolean(demo && !demo.last_event_id);
+  const outage = device.carrier === "Telstra" && s.outages.some((o) => o.state_now === "current" && o.postcode === client.postcode);
+  const unavailable = s.manual.includes(device.id) ? "This alarm is currently being played by a linked phone." :
+    !activeHere && ((!device.connected && !demo?.route) || outage) ? "Choose a checked-in alarm outside the current outage." : null;
+  const conditions: DeviceConditions = demo?.conditions ?? {
+    power: !["off", "powering_off", "checking"].includes(stage ?? ""), radio: true, wifi: false,
+    charging: stage === "charging", low_battery: (demo?.battery_percent ?? 90) <= 10, damaged: false,
+  };
+  const online = demo?.conditions ? Boolean(demo.route) : Boolean(device.connected);
+  const connecting = !online && (Boolean(demo?.connecting_route) || stage === "reconnecting");
+  const canTest = online && (stage === "ready" || rejected);
+  const connectionLabel = online ? demo?.route === "wifi" ? "Wi-Fi backup" : "Mobile online" :
+    connecting ? demo?.connecting_route === "wifi" ? "Connecting Wi-Fi" : "Connecting mobile" : "Offline";
+  const verified = stage === "verified" && Boolean(recoveryCase?.verified_at);
+  const awaitingProof = Boolean(demo && stage !== "monitoring" && !verified);
+  const light = conditions.damaged ? "damaged" : !conditions.power ? "off" : online ? "online" : connecting ? "searching" : "off";
+  const waiting = Boolean((stage && WAITING_STAGES.has(stage)) || demo?.auto_test_pending || demo?.auto_receipt_pending);
+  const events = demo ? s.events.filter((e) => e.device_id === device.id && e.kind !== "status" &&
+    e.id >= demo.first_event_id && (!demo.last_event_id || e.id <= demo.last_event_id)).reverse() : [];
+  const networkCall = s.api_log.find((r) => r.id === demo?.network_call_id);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  useEffect(() => {
+    const el = eventList.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [events[events.length - 1]?.id]);
+
+  async function runAction(action: BatteryAction) {
+    setError(null);
+    setPending(true);
+    try {
+      await api.battery(device.id, action);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reach CheckBack.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function toggleCondition(key: keyof DeviceConditions) {
+    setError(null);
+    setPending(true);
+    try {
+      await api.deviceConditions(device.id, { [key]: !conditions[key] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the simulated device.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="device-demo-title"
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="demo-dialog w-[calc(100%_-_1.5rem)] max-w-[880px] overflow-auto rounded-2xl bg-white p-0 text-slate-900 shadow-2xl dark:bg-slate-950 dark:text-slate-100"
+    >
+      <div>
+        <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3 dark:border-white/10">
+          <div>
+            <h2 id="device-demo-title" className="text-lg font-semibold tracking-tight">{client.name}'s alarm</h2>
+            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{device.model} · {client.suburb} {client.postcode}</p>
+          </div>
+          <button type="button" autoFocus onClick={onClose} aria-label="Close device simulation" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10">
+            <X size={19} />
+          </button>
+        </header>
+        <div className="grid md:grid-cols-[320px_minmax(0,1fr)]">
+          <section aria-label="Alarm controls" className="demo-device-panel px-5 pb-5 pt-4 text-white">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-300"><Radio size={13} /> {device.carrier}</span>
+              <span className={cx("inline-flex items-center gap-1 text-xs tabular-nums", conditions.low_battery ? "text-amber-200" : "text-slate-300")}>
+                <BatteryLow size={13} /> {demo?.battery_percent ?? 90}%
+              </span>
+            </div>
+            <DeviceModel device={device} light={light} pluggedIn={conditions.charging} damaged={conditions.damaged}
+              canTest={canTest && !pending} onTest={() => void runAction("fresh_test")} />
+            <div className="border-t border-white/10 pt-3">
+              <p aria-live="polite" className={cx("text-sm font-semibold", verified || (!stage && online) ? "text-emerald-200" : "text-amber-200")}>
+                {waiting && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}
+                {stage === "attention" && conditions.damaged ? "Repair required" : status.label}
+              </p>
+              <p className="mb-3 mt-1 min-h-8 text-xs leading-relaxed text-slate-300">{stage === "attention" ? recoveryCase?.next_action || status.hint : status.hint}</p>
+              <p className="mb-2 text-[11px] font-medium text-slate-400">Simulated controls</p>
+              <div className="demo-controls" aria-label="Simulated device controls">
+                {CONTROL_ROWS.map(({ key, label, Icon, faultWhen }) => (
+                  <button key={key} type="button" role="switch" aria-label={label} aria-checked={conditions[key]}
+                    disabled={pending || Boolean(unavailable)} onClick={() => void toggleCondition(key)}
+                    title={key === "wifi" ? "Simulated Wi-Fi backup path" : label}
+                    className={cx("demo-control", faultWhen === conditions[key] && "demo-control-fault")}>
+                    <span className="flex items-center gap-1.5"><Icon size={13} />{label}</span>
+                    <span className="demo-switch" aria-hidden="true"><i /></span>
+                  </button>
+                ))}
+              </div>
+              {canTest && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200"><Radio size={14} /> {demo?.auto_test_pending ? "Automatic test queued" : "Press SOS above"}</span>
+                  {stage === "ready" && <button type="button" disabled={pending} onClick={() => void runAction("replay_test")}
+                    className="ml-auto mt-2 rounded-md border border-white/15 px-2 py-1.5 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-50">Replay old test</button>}
+                </div>
+              )}
+              {unavailable && <p className="mt-2 text-xs text-amber-200">{unavailable}</p>}
+              {error && <p role="alert" className="mt-2 text-sm text-amber-200">{error}</p>}
+            </div>
+          </section>
+          <section aria-labelledby="device-flow-title" className="flex min-w-0 flex-col px-5 pb-4 pt-4">
+            <div className="flex items-center gap-2">
+              <Workflow size={18} className="text-brand-dark" />
+              <h3 id="device-flow-title" className="font-semibold">Recovery flow</h3>
+            </div>
+            <dl aria-live="polite" className="mt-3 grid grid-cols-2 gap-2">
+              <div className={cx("rounded-lg border px-3 py-2 transition-colors duration-300", online ? "border-emerald-500/30 bg-protected-soft" : "border-slate-200 dark:border-white/15")}>
+                <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400"><Radio size={13} /> Connection</dt>
+                <dd className={cx("mt-1 flex items-center gap-2 text-sm font-semibold", online ? "text-protected-ink" : connecting ? "text-person-ink" : "text-slate-600 dark:text-slate-400")}>
+                  <span aria-hidden="true" className={cx("h-2 w-2 shrink-0 rounded-full transition-colors duration-300", online ? "bg-emerald-500 shadow-[0_0_8px_#10b98188]" : connecting ? "animate-pulse bg-amber-400" : "bg-slate-400")} />
+                  {connectionLabel}
+                </dd>
+              </div>
+              <div className={cx("rounded-lg border px-3 py-2", verified ? "border-emerald-500/30 bg-protected-soft text-protected-ink" : awaitingProof ? "border-amber-500/40 bg-person-soft text-person-ink" : "border-slate-200 dark:border-white/15")}>
+                <dt className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} /> Alarm delivery</dt>
+                <dd className="mt-1 text-sm font-semibold">{verified ? "Verified" : rejected ? "Old test rejected" : awaitingProof ? "Awaiting proof" : stage === "monitoring" ? "No recovery needed" : "Ready to simulate"}</dd>
+              </div>
+            </dl>
+            {(rejected || stage === "attention") && recoveryCase?.owner && (
+              <p className="mt-2 rounded-lg border border-amber-500/30 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">
+                Case open · <strong>{recoveryCase.owner}</strong><br />{recoveryCase.next_action}
+              </p>
+            )}
+            {events.length === 0 ? (
+              <div className="my-5 flex min-h-32 flex-1 flex-col justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 dark:border-white/15 dark:bg-white/5">
+                <p className="text-sm font-medium">Choose a device condition to start.</p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Each signal and recovery action appears here.</p>
+              </div>
+            ) : (
+              <ol ref={eventList} role="log" aria-live="polite" className="demo-flow my-3 max-h-[380px] min-h-28 flex-1 space-y-3 overflow-auto pr-2">
+                {events.map((e) => {
+                  const Icon = EVENT_ICONS[e.kind] ?? Activity;
+                  const origin = e.source === "Network Availability" && networkCall ? sourceBadge(networkCall.mode) : null;
+                  return (
+                    <li key={e.id} className="demo-flow-event relative flex items-start gap-3 pb-1.5">
+                      <span className={cx("relative grid h-8 w-8 shrink-0 place-items-center rounded-full", e.kind === "verified" ? "bg-protected-soft text-protected-ink" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>
+                        <Icon size={15} />
+                      </span>
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <p className="text-[13px] leading-snug text-slate-700 dark:text-slate-300">{e.text}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <SourceChip source={e.source} />
+                          {origin && <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-medium", origin.cls)}>{networkCall?.method} · {origin.label}</span>}
+                          {e.source === "Loss of Connectivity" && <span className="text-[11px] text-slate-500 dark:text-slate-400">Simulated callback</span>}
+                          {e.source === "Provider test feed" && <span className="text-[11px] text-slate-500 dark:text-slate-400">Simulated signal</span>}
+                        </div>
+                      </div>
+                      <time dateTime={e.ts} className="pt-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{e.ts.slice(11, 19)}</time>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {stage === "family" && (
+              <div className="mb-3 rounded-lg border border-emerald-500/30 bg-protected-soft px-3 py-2.5">
+                <p className="text-xs font-medium text-protected-ink">Test sent to {client.contact_name || "family contact"}</p>
+                <button type="button" disabled={pending} onClick={() => void runAction("confirm_receipt")}
+                  className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-700 px-2.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
+                  {pending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Confirm receipt
+                </button>
+              </div>
+            )}
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs text-slate-600 dark:border-white/10 dark:text-slate-400">
+              <span>Recipient · {client.monitoring === "family" ? client.contact_name || "Family contact" : "Monitoring centre"}</span>
+              {demo?.case_id && <button onClick={() => onCase(demo.case_id!)} className="rounded px-1 py-1 font-semibold text-brand-dark hover:underline">Open recovery case</button>}
+            </div>
+          </section>
+        </div>
+      </div>
+    </dialog>
+  );
+}

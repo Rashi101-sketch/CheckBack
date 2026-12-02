@@ -16,6 +16,23 @@
 
 If something goes wrong: the reset button in the console's timeline, or any `/story?step=…` link, puts the demo back at a known moment. Every step can be shown again in the same way.
 
+## Judge-controlled opening (about 45 seconds)
+
+On `/console`, open a green alarm before starting the fleet story. Use a device without a linked phone. Ask a judge, “The green light is back. Would you close this case?”
+
+1. Toggle **Power** off. The simulated device changes immediately. The loss signal, network check and recovery decision arrive roughly two seconds apart.
+2. Toggle **Power** on. CheckBack reconnects, receives check-in, requests a fresh test and verifies delivery automatically. The connection LED turns green after check-in. The delivery badge turns green after the fresh test reaches its recipient.
+3. To demonstrate rejection, choose **Replay old test** while the automatic test is queued. The old test is rejected and CheckBack automatically requests a fresh one.
+4. Transmission, receipt and verification appear in sequence. The **SOS** button can send the queued test immediately. Family receipt is simulated automatically when **Simulated people reply by themselves** is enabled. Otherwise choose **Confirm receipt**.
+
+The six switches can be combined. **Low battery** reports 5%. Enable **Charger** to restore it to 90% in the accelerated demo and automatically resume testing. **Damage** creates a named repair task. Switch it off to simulate repair. Recovery testing then runs automatically when power and a connection are available. Disable **Mobile radio** to simulate a Telstra detach. Enable **Wi-Fi (demo)** to test delivery over a simulated backup path. Telstra's API describes the mobile path. Wi-Fi and hardware telemetry are labelled as simulated.
+
+Changes that affect the active connection or introduce a hardware or battery fault cancel pending proof. Enabling an unused Wi-Fi backup while mobile is active, or toggling a charger with a healthy battery, preserves the current connection and test. The latest conditions determine the next step. Several device simulations can run independently. Close a device panel to open another alarm, or use the map's resume selector to return to a running simulation. The fleet story stays paused until the active device recoveries complete or the demo is reset.
+
+The connection indicator and the device's network LED are green after check-in. A pending connection shows amber, and an offline connection shows grey. Enabling Wi-Fi starts its registration sequence. It does not create another mobile detach or repeat the area outage query. A new Telstra loss event and outage check occur when an established mobile connection is lost.
+
+Say, “CheckBack closes the loop on the alarm, all the way to the person receiving the test.” For the Telstra API story, continue to Ken's scene and show how the location and outage results change the next action.
+
 ## The 3-minute story (story mode)
 
 | Step | Say (one or two sentences) | On screen |

@@ -83,12 +83,6 @@ class World:
         self.sim.engine = self.engine
         self.sim.deliver_loss = self.post_loss_event
         self.sim.deliver_signal = self.engine.on_device_signal
-        self.engine.log("outage", f"Demo built on Telstra's Network Availability record for "
-                                  f"{self.outage['suburb']} {self.outage['postcode']} "
-                                  f"({'live sandbox' if source == 'live' else 'recorded sandbox answer'}): "
-                                  f"{self.outage['technology']}, {self.outage['start']:%H:%M} to "
-                                  f"{self.outage['end']:%H:%M}.")
-
         await self._subscribe_loss_events(devices)
         await self.engine.tick()
 
@@ -154,6 +148,8 @@ class World:
         snap["chapters"] = [{**c, "at": iso(c["at"])} for c in self.chapters]
         snap["config"] = {"public_demo": settings.public_demo, "live_capable": settings.live,
                           "operations": self.operations, "fleet_file": self.fleet_name}
+        if not self.operations:
+            snap["battery_demos"] = self.sim.battery_snapshot()
         return snap
 
     def view(self, view: str, ident: str) -> dict:
@@ -189,10 +185,12 @@ async def runner() -> None:
     while True:
         try:
             async with world.lock:
+                if not world.operations:
+                    await world.sim.run_battery_due()
                 if world.clock.running:
                     await world.sim.run_due()
                     await world.engine.tick()
-                await hub.maybe_push(world.store.version, world.clock.running, world.view)
+                await hub.maybe_push(world.store.version, world.clock.running or bool(world.sim.active_devices), world.view)
         except Exception:  # noqa: BLE001 - keep the demo loop alive, but say what went wrong
             log.exception("simulation tick failed")
         await asyncio.sleep(0.25)
@@ -304,6 +302,11 @@ def _demo_only() -> None:
         raise HTTPException(409, "Operations mode runs on real signals: the demo controls are switched off.")
 
 
+def _fleet_replay_ready() -> None:
+    if world.sim.active_devices:
+        raise HTTPException(409, "Finish or reset the device simulations before playing the fleet story.")
+
+
 class Chapter(Input):
     id: Literal["before", "outage", "ken", "restore", "recovery", "proof"]
 
@@ -313,6 +316,7 @@ async def go_to_chapter(body: Chapter) -> dict:
     """Judge mode: put the demo at a story moment. Going back rebuilds the world and replays to it."""
     _demo_only()
     async with world.lock:
+        _fleet_replay_ready()
         target = next(c["at"] for c in world.chapters if c["id"] == body.id)
         if target < world.clock.now():
             speed_now, autopilot = world.clock.speed, world.sim.autopilot
@@ -418,7 +422,9 @@ class Toggle(Input):
 @app.post("/api/sim/play")
 async def play() -> dict:
     _demo_only()
-    world.clock.play()
+    async with world.lock:
+        _fleet_replay_ready()
+        world.clock.play()
     return {"running": True}
 
 
@@ -440,6 +446,7 @@ async def speed(body: Speed) -> dict:
 async def jump(body: Jump) -> dict:
     _demo_only()
     async with world.lock:
+        _fleet_replay_ready()
         if body.target == "outage_start":
             world.clock.jump_to(world.outage["start"] - timedelta(minutes=1))
         elif body.target == "outage_end":
@@ -498,6 +505,91 @@ def _known_device(device_id: str) -> None:
         raise HTTPException(404, "Unknown device")
 
 
+class BatteryAction(Input):
+    action: Literal["drain", "charge", "charge_manual", "charge_with_replay", "fresh_test", "replay_test", "confirm_receipt"]
+
+
+class DeviceConditions(Input):
+    power: bool | None = None
+    radio: bool | None = None
+    wifi: bool | None = None
+    low_battery: bool | None = None
+    damaged: bool | None = None
+    charging: bool | None = None
+
+
+@app.post("/api/sim/device/{device_id}/conditions")
+async def device_conditions(device_id: str, body: DeviceConditions) -> dict:
+    _demo_only()
+    changes = body.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(422, "Choose a device condition to change.")
+    async with world.lock:
+        _known_device(device_id)
+        sim = world.sim
+        if device_id in sim.manual or device_id in sim.family_manual:
+            raise HTTPException(409, "This alarm is being played by a linked phone.")
+        if device_id not in sim.active_devices:
+            dev = world.engine.device(device_id)
+            client = world.engine.client_for_device(device_id)
+            previous = sim.battery_runs.get(device_id)
+            backup_available = previous and previous.conditions and sim.device_demo_route(device_id)
+            if (not dev["connected"] and not backup_available) or world.engine.open_case(device_id):
+                raise HTTPException(409, "Choose an alarm that has checked in and has no open case.")
+            if dev["carrier"] == "Telstra" and any(outage["postcode"] == client["postcode"]
+                                                   for outage in world.engine.current_outages()):
+                raise HTTPException(409, "Choose an alarm outside the current service outage.")
+        sim.set_device_conditions(device_id, changes)
+        return {"ok": True}
+
+
+@app.post("/api/sim/device/{device_id}/battery")
+async def battery_action(device_id: str, body: BatteryAction) -> dict:
+    _demo_only()
+    async with world.lock:
+        _known_device(device_id)
+        sim = world.sim
+        run = sim.battery_runs.get(device_id)
+        if body.action in ("charge", "charge_manual", "charge_with_replay"):
+            if device_id not in sim.active_devices or not run or run.stage != "off":
+                raise HTTPException(409, "Wait for CheckBack to finish checking the loss before charging.")
+            sim.charge_battery(device_id, replay_old_test=body.action == "charge_with_replay",
+                               manual_test=body.action == "charge_manual")
+        elif body.action == "fresh_test":
+            if run and run.conditions and device_id in sim.active_devices and run.stage in (
+                    "sending", "testing", "verifying", "family", "confirming", "family_verifying"):
+                return {"ok": True, "pending": True}
+            if device_id not in sim.active_devices or not run or run.stage not in ("ready", "awaiting_fresh_test"):
+                case = world.engine.case(run.case_id) if run and run.conditions and run.case_id else None
+                raise HTTPException(409, case["next_action"] if case else "Wait for the alarm to reconnect before sending a test.")
+            sim.send_fresh_battery_test(device_id)
+        elif body.action == "replay_test":
+            if device_id not in sim.active_devices or not run or run.stage != "ready":
+                raise HTTPException(409, "Wait for the alarm to reconnect before replaying an old test.")
+            sim.replay_old_battery_test(device_id)
+        elif body.action == "confirm_receipt":
+            if run and run.conditions and device_id in sim.active_devices and run.stage in ("confirming", "family_verifying"):
+                return {"ok": True, "pending": True}
+            if device_id not in sim.active_devices or not run or run.stage != "family":
+                raise HTTPException(409, "Send a fresh test before confirming receipt.")
+            await sim.confirm_battery_receipt(device_id)
+        else:
+            if device_id in sim.active_devices:
+                raise HTTPException(409, "This device already has an active simulation.")
+            dev = world.engine.device(device_id)
+            if (not dev["connected"] or not sim.truth[device_id]["online"]
+                    or world.engine.open_case(device_id)):
+                raise HTTPException(409, "Choose an alarm that has checked in and has no open case.")
+            if device_id in sim.manual or device_id in sim.family_manual:
+                raise HTTPException(409, "This alarm is being played by a linked phone.")
+            client = world.engine.client_for_device(device_id)
+            if dev["carrier"] == "Telstra" and any(outage["postcode"] == client["postcode"]
+                                                   for outage in world.engine.current_outages()):
+                raise HTTPException(409, "Choose an alarm outside the current service outage.")
+            sim.drain_battery(device_id)
+        return {"ok": True}
+
+
 @app.post("/api/twin/{device_id}/claim")
 async def twin_claim(device_id: str, body: Claim) -> dict:
     """A phone takes over (or releases) a pendant or a family contact, so autopilot leaves it alone."""
@@ -505,6 +597,8 @@ async def twin_claim(device_id: str, body: Claim) -> dict:
         return {"ok": True, "pendant": [], "family": []}
     async with world.lock:
         _known_device(device_id)
+        if body.on and device_id in world.sim.active_devices:
+            raise HTTPException(409, "This alarm is in the console's device simulation.")
         group = world.claims[body.role]
         (group.add if body.on else group.discard)(device_id)
         name = world.engine.client_for_device(device_id).get("name")
@@ -530,6 +624,8 @@ async def twin_restart(device_id: str) -> dict:
     _demo_only()
     async with world.lock:
         _known_device(device_id)
+        if device_id in world.sim.active_devices:
+            raise HTTPException(409, "This alarm is in the console's device simulation.")
         await world.sim.twin_restart(device_id)
         world.engine.log("action", f"{world.engine.client_for_device(device_id).get('name')}'s pendant was "
                                    f"switched off and on again.", device_id, actor="Person at the pendant",
@@ -542,6 +638,8 @@ async def twin_test(device_id: str) -> dict:
     _demo_only()
     async with world.lock:
         _known_device(device_id)
+        if device_id in world.sim.active_devices:
+            raise HTTPException(409, "The console's device simulation sends its own test.")
         if not world.sim.truth[device_id]["online"]:
             return {"sent": False, "reason": "No network: the pendant can't send anything yet"}
         result = await world.sim.twin_test(device_id) or {}
@@ -563,6 +661,7 @@ async def twin_autocomplete(device_id: str) -> dict:
     """Judge mode without phones: approve the drafted text and let the simulation play the people."""
     _demo_only()
     async with world.lock:
+        _fleet_replay_ready()
         _known_device(device_id)
         world.claims["pendant"].discard(device_id)
         world.claims["family"].discard(device_id)

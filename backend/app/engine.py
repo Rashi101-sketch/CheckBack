@@ -185,10 +185,12 @@ class Engine:
 
     # ------------------------------------------------------------- lookups
     def log(self, kind: str, text: str, device_id: str | None = None, case_id: int | None = None,
-            actor: str = "CheckBack", source: str | None = None) -> None:
-        self.store.insert("events", {"ts": iso(self.clock.now()), "kind": kind, "device_id": device_id,
-                                     "case_id": case_id, "text": text, "actor": actor,
-                                     "source": source or source_of(kind, text, actor)})
+            actor: str = "CheckBack", source: str | None = None) -> int:
+        return self.store.insert("events", {
+            "ts": iso(self.clock.now()), "kind": kind, "device_id": device_id,
+            "case_id": case_id, "text": text, "actor": actor,
+            "source": source or source_of(kind, text, actor),
+        })
 
     def device(self, dev_id: str) -> dict:
         return self.store.one("SELECT * FROM devices WHERE id = ?", (dev_id,)) or {}
@@ -376,11 +378,11 @@ class Engine:
                              f"{end:%H:%M}. {count} alarms were potentially affected: post-outage check started.")
 
     # ------------------------------------------------------- incoming signals
-    async def on_loss_event(self, payload: dict) -> dict:
+    async def on_loss_event(self, payload: dict, *, battery_demo: bool = False) -> dict:
         async with self._lock:
-            return await self._on_loss_event(payload)
+            return await self._on_loss_event(payload, battery_demo=battery_demo)
 
-    async def _on_loss_event(self, payload: dict) -> dict:
+    async def _on_loss_event(self, payload: dict, *, battery_demo: bool = False) -> dict:
         now = self.clock.now()
         msisdn = normalise_msisdn(payload.get("msisdn"))
         raw_reason = payload.get("lossOfConnectReason")
@@ -392,6 +394,14 @@ class Engine:
             return {"accepted": False, "reason": "unknown msisdn"}
         self.store.update("devices", "id", dev["id"], {"connected": 0})
         client = self.client_for_device(dev["id"])
+        if battery_demo:
+            case = self._new_case(dev, None, "awaiting_test", False, reason, when,
+                                  "Checking why the alarm went offline")
+            carrier = dev["carrier"] == "Telstra"
+            self.log("signal", (f"CheckBack received a simulated network detach for {client['name']}'s alarm."
+                                if carrier else f"The provider detected a missed check-in for {client['name']}'s alarm."),
+                     dev["id"], case["id"], source="Loss of Connectivity" if carrier else "Provider test feed")
+            return {"accepted": True, "case": case["id"]}
         self.log("signal", f"Telstra: {client['name']}'s {dev['model']} lost connectivity - "
                            f"{reason_text(reason)} (code {reason}).", dev["id"])
         outage = await self._covering_outage(dev, client)
@@ -465,11 +475,136 @@ class Engine:
             self._update_priority(case, now)
             self.sim.on_unexplained(case)
 
-    async def on_device_signal(self, payload: dict) -> dict:
+    async def check_battery_loss(self, case_id: int, *, defer_decision: bool = False) -> int | None:
         async with self._lock:
-            return self._on_device_signal(payload)
+            case = self.case(case_id)
+            dev = self.device(case["device_id"])
+            client = self.client_for_device(dev["id"])
+            call_id = None
+            if dev["carrier"] == "Telstra":
+                result = await self.telstra.network_status(client["suburb"], client["state"], client["postcode"],
+                                                           demo_timeline=True, trace=True)
+                call = self.store.one("SELECT id FROM api_log ORDER BY id DESC LIMIT 1")
+                call_id = call["id"]
+                current = len(result.get("current") or [])
+                message = (f"{current} active outage records returned for {client['suburb']}."
+                           if current else f"No active outage was reported for {client['suburb']}.")
+                self.log("insight", message, dev["id"], case_id, source="Network Availability")
+            if not defer_decision:
+                self.set_case(case, next_action="Waiting for power and a fresh alarm test")
+                self.log("decision", "Keep this alarm in the recovery queue until a fresh test reaches its recipient.",
+                         dev["id"], case_id)
+            return call_id
 
-    def _on_device_signal(self, payload: dict) -> dict:
+    async def demo_telemetry(self, dev_id: str, conditions: dict[str, bool], changes: dict[str, bool], *,
+                             mobile_lost: bool, connected_route: str | None, target_route: str | None,
+                             battery_percent: int) -> int:
+        """Receive synthetic hardware telemetry through the demo's recovery workflow."""
+        async with self._lock:
+            dev = self.device(dev_id)
+            case = self.open_case(dev_id)
+            if not case:
+                case = self._new_case(dev, None, "awaiting_test", False, None, self.clock.now(),
+                                      "Checking the new device signal")
+            source = "Provider test feed"
+            if mobile_lost:
+                if dev["carrier"] == "Telstra":
+                    text = "The mobile connection was lost. A simulated Telstra detach arrived. Checking area service next."
+                    source = "Loss of Connectivity"
+                else:
+                    text = "The provider detected a missed mobile check-in after the device change."
+            elif conditions["damaged"]:
+                text = "The simulated hardware fault is preventing device check-ins."
+            elif battery_percent == 0:
+                text = ("The battery is empty. Charging has started."
+                        if conditions["charging"] else "The battery is empty. Connect the charger to restore power.")
+                source = "Device simulator"
+            elif not conditions["power"]:
+                text = "The device is powered off. It cannot connect or send a check-in."
+            elif changes.get("low_battery"):
+                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
+                text = f"A low-battery warning (5%) arrived. {connection} is {'active' if connected_route else 'offline'}."
+            elif "charging" in changes and conditions["charging"] and conditions["low_battery"]:
+                text = "The charger is connected. Battery recovery has started."
+            elif "low_battery" in changes:
+                text = "Battery status recovered to 90%. Checking whether a fresh recovery test is needed."
+            elif target_route and target_route != connected_route:
+                connection = "simulated Wi-Fi backup" if target_route == "wifi" else "mobile network"
+                text = f"The device is starting a connection to the {connection}. Waiting for registration."
+                source = "Device simulator"
+            elif not target_route:
+                text = "Both connection modules are disabled. No alarm path is available."
+            else:
+                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
+                text = f"{connection} remains active after the device update."
+            self.log("signal", text, dev_id, case["id"], source=source)
+            return case["id"]
+
+    async def plan_demo_recovery(self, case_id: int, conditions: dict[str, bool], *,
+                                 connected_route: str | None, target_route: str | None) -> None:
+        async with self._lock:
+            case = self.case(case_id)
+            steps = []
+            if conditions["damaged"]:
+                steps.append("Repair the simulated hardware.")
+            if not conditions["power"]:
+                steps.append("Turn Power on.")
+            if conditions["low_battery"]:
+                steps.append("Battery charging to 90%." if conditions["charging"] else "Connect the charger.")
+            if not conditions["radio"] and not conditions["wifi"]:
+                steps.append("Enable Mobile radio or simulated Wi-Fi backup.")
+            if steps:
+                action = " ".join(steps) + " Recovery testing starts automatically once the device is ready."
+            elif target_route != connected_route:
+                connection = "simulated Wi-Fi backup" if target_route == "wifi" else "mobile network"
+                action = f"Register on the {connection}. An automatic delivery test follows check-in."
+            else:
+                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
+                action = f"{connection} is active. Automatically test fresh alarm delivery next."
+            if conditions["damaged"]:
+                self._escalate(case, action, "Field support - R. Patel", action)
+                return
+            status = "reconnected_test_pending" if connected_route else "awaiting_test"
+            self.set_case(case, status=status, owner="On-duty operator", people_needed=1,
+                          rung=None, next_action=action)
+            self.log("decision", action, case["device_id"], case_id)
+
+    async def complete_demo_test(self, case_id: int, seq: int, route: str) -> None:
+        async with self._lock:
+            case = self.case(case_id)
+            dev = self.device(case["device_id"])
+            if case["status"] in OPEN and dev["last_test_seq"] == seq and seq > case["seq_at_open"]:
+                fixed_by = "backup route (simulated Wi-Fi)" if route == "wifi" else "simulated device recovery"
+                self._verify(case, fixed_by)
+
+    async def on_device_signal(self, payload: dict, *, battery_demo: bool = False) -> dict:
+        async with self._lock:
+            return self._on_device_signal(payload, battery_demo=battery_demo)
+
+    async def replay_battery_test(self, case_id: int, route: str = "cellular") -> bool:
+        """Show the demo's normal proof rule rejecting a previously seen test."""
+        async with self._lock:
+            case = self.case(case_id)
+            if case["verified_at"]:
+                return False
+            dev = self.device(case["device_id"])
+            client = self.client_for_device(dev["id"])
+            seq = case["seq_at_open"]
+            test_time = dev["last_test_at"] if dev["last_test_seq"] == seq else None
+            result = self._on_device_signal({
+                "msisdn": dev["msisdn"], "kind": "test", "route": route,
+                "recipient": client["monitoring"], "seq": seq,
+                "ts": test_time or case["opened_at"],
+            }, battery_demo=True)
+            if result.get("verified") is not False:
+                return False
+            self.log("signal", f"Old test #{seq} rejected. Its sequence was already recorded when the case opened.",
+                     dev["id"], case_id)
+            self.set_case(case, owner="On-duty operator", people_needed=1,
+                          next_action="Request a fresh test and confirm it reaches the recipient.")
+            return True
+
+    def _on_device_signal(self, payload: dict, *, battery_demo: bool = False) -> dict:
         now = self.clock.now()
         dev = self.device_by_msisdn(payload.get("msisdn", ""))
         if not dev:
@@ -492,6 +627,21 @@ class Engine:
         case = self.open_case(dev["id"])
         if not case and kind != "test":
             return {"accepted": True}
+        if battery_demo and kind == "check_in":
+            next_action = ("Connected. A fresh delivery test starts automatically."
+                           if payload.get("auto_recovery_test") else "Back online: waiting for a fresh test")
+            if payload.get("demo_low_battery"):
+                next_action = "Connected with a low battery. Connect the charger to continue automatic recovery."
+            self.set_case(case, status="reconnected_test_pending", reconnected_at=iso(ts),
+                          next_action=next_action)
+            connection = "simulated Wi-Fi backup" if route == "wifi" else "cellular"
+            outcome = ("Automatic delivery testing starts next." if payload.get("auto_recovery_test")
+                       else "A fresh test is still pending.")
+            if payload.get("demo_low_battery"):
+                outcome = "Battery is low. Connect the charger to continue recovery."
+            self.log("signal", f"The alarm checked in over {connection}. {outcome}",
+                     dev["id"], case["id"])
+            return {"accepted": True}
         if kind == "data":
             self.log("signal", f"{client['name']}'s alarm reconnected but only sent old stored data - "
                                f"not a fresh test.", dev["id"], case["id"])
@@ -509,7 +659,8 @@ class Engine:
                 return {"accepted": True, "verified": False, "reason": "restoration time unknown"}
             boundary = max(boundary, restored)
         baseline = (case["seq_at_open"] or 0) if case else 0
-        fresh = (kind == "test" and route in ("cellular", "ethernet") and ts > boundary
+        supported_route = route in ("cellular", "ethernet") or (battery_demo and route == "wifi")
+        fresh = (kind == "test" and supported_route and ts > boundary
                  and seq > max(baseline, dev.get("last_test_seq") or 0)
                  and payload.get("recipient", "centre") == client["monitoring"])
         if not fresh:
@@ -522,6 +673,16 @@ class Engine:
         self.store.update("devices", "id", dev["id"], changes)
         if not case:
             return {"accepted": True}
+        if battery_demo:
+            delivery = ("was sent to the family contact. Waiting for their receipt."
+                        if client["monitoring"] == "family" else "reached the monitoring centre.")
+            if payload.get("demo_low_battery"):
+                delivery = "was received. Battery recovery is still required."
+            self.log("signal", f"Fresh alarm test #{seq} {delivery}", dev["id"], case["id"],
+                     source="Provider test feed")
+            if payload.get("demo_low_battery"):
+                self.set_case(case, next_action="The test arrived. Recharge the battery, then test recovery again.")
+                return {"accepted": True, "verified": False}
         if route == "ethernet" and client["monitoring"] == "centre":
             self.log("signal", f"Fresh test from {client['name']} arrived over the Ethernet backup: alerts are "
                                f"getting through during the outage.", dev["id"], case["id"])
@@ -540,8 +701,11 @@ class Engine:
                                  family_test_pending=1, family_test_route=route,
                                  next_action=f"Waiting for {client['contact_name'] or 'family'} to confirm "
                                              f"the test arrived")
-            self.sim.on_family_test(case)
+            if not battery_demo:
+                self.sim.on_family_test(case)
             return {"accepted": True}
+        if battery_demo and payload.get("defer_verification"):
+            return {"accepted": True, "delivered": True}
         self._verify(case, FIXED_BY.get(case["rung"], "came back by itself"))
         return {"accepted": True}
 
@@ -744,6 +908,8 @@ class Engine:
                 if case.get("family_test_route") == "ethernet":
                     fixed_by = "backup route (Ethernet)"
                     self.store.update("devices", "id", case["device_id"], {"backup_status": "verified"})
+                elif case.get("family_test_route") == "wifi":
+                    fixed_by = "backup route (simulated Wi-Fi)"
                 self._verify(case, fixed_by + ", confirmed by family", actor)
             elif action == "assign":
                 self.set_case(case, actor=actor, owner=owner or case["owner"],

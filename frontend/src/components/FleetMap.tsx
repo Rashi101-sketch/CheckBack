@@ -121,10 +121,11 @@ function FlyTo({ target }: { target: [number, number] | null }) {
   return null;
 }
 
-export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
+export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, minimal = false }: {
   s: Snapshot;
   selectedCase: number | null;
   onSelectCase: (id: number) => void;
+  onSelectDevice?: (id: string) => void;
   minimal?: boolean; // embedded previews: no legend, wheel zoom only after a click
 }) {
   const [tiles, setTiles] = useState(true);
@@ -219,10 +220,13 @@ export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
           if (!v || !cl) return null;
           const style = GROUPS[v.group];
           const spotlight = !!cl.spotlight;
+          const demo = s.battery_demos?.[d.id];
+          const canOpenDevice = v.group === "ok" || v.group === "protected" || (demo && !demo.last_event_id);
           return (
             <Marker
               key={d.id}
               position={[cl.lat, cl.lon]}
+              title={onSelectDevice && canOpenDevice ? `Simulate ${cl.name}'s alarm` : `${cl.name}'s alarm`}
               zIndexOffset={spotlight ? 500 : v.group === "outside" ? -200 : 0}
               icon={pinIcon(style.hex, {
                 big: spotlight,
@@ -230,7 +234,10 @@ export function FleetMap({ s, selectedCase, onSelectCase, minimal = false }: {
                 selected: !!v.case && v.case.id === selectedCase,
                 label: spotlight ? cl.name : undefined,
               })}
-              eventHandlers={{ click: () => v.case && onSelectCase(v.case.id) }}
+              eventHandlers={{ click: () => {
+                if (onSelectDevice && canOpenDevice) onSelectDevice(d.id);
+                else if (v.case) onSelectCase(v.case.id);
+              } }}
             >
               <Tooltip direction="top" offset={[0, -6]}>
                 <b>{cl.name}</b>, {cl.age} · {style.label}

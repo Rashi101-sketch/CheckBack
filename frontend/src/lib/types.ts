@@ -124,6 +124,31 @@ export interface Message {
   body: string;
 }
 
+export type BatteryAction = "drain" | "charge" | "charge_manual" | "charge_with_replay" | "fresh_test" | "replay_test" | "confirm_receipt";
+
+export interface DeviceConditions {
+  power: boolean;
+  radio: boolean;
+  wifi: boolean;
+  low_battery: boolean;
+  damaged: boolean;
+  charging: boolean;
+}
+
+export interface BatteryDemo {
+  stage: "powering_off" | "checking" | "off" | "charging" | "reconnecting" | "ready" | "testing" | "awaiting_fresh_test" | "family" | "verified" | "unverified" | "device_changed" | "routing" | "attention" | "monitoring" | "sending" | "verifying" | "confirming" | "family_verifying";
+  first_event_id: number;
+  last_event_id: number | null;
+  network_call_id: number | null;
+  case_id: number | null;
+  conditions?: DeviceConditions | null;
+  battery_percent?: number;
+  route?: "cellular" | "wifi" | null;
+  connecting_route?: "cellular" | "wifi" | null;
+  auto_test_pending?: boolean;
+  auto_receipt_pending?: boolean;
+}
+
 export interface ThreeWays {
   label: string;
   signals: string;
@@ -197,6 +222,7 @@ export interface Snapshot {
   cases: Case[];
   location_checks: { outage_id: string; device_id: string; verificationResult?: string; matchRate?: number }[];
   events: EventRow[];
+  battery_demos?: Record<string, BatteryDemo>;
   api_log: ApiRow[];
   messages: Message[];
   metrics: Metrics | null;

@@ -4,6 +4,7 @@ import { ApiInspector } from "../components/ApiInspector";
 import { CaseDrawer } from "../components/CaseDrawer";
 import { CopilotButton, CopilotPanel } from "../components/CopilotPanel";
 import { Counters } from "../components/Counters";
+import { DeviceDemo } from "../components/DeviceDemo";
 import { FleetMap } from "../components/FleetMap";
 import { PhonesModal } from "../components/PhonesModal";
 import { Pipeline } from "../components/Pipeline";
@@ -18,10 +19,18 @@ import type { Snapshot } from "../lib/types";
 export default function Console() {
   const { data: s, connected, error } = useLive<Snapshot>("console", "", api.state);
   const [selected, setSelected] = useState<number | null>(null);
+  const [demoId, setDemoId] = useState<string | null>(null);
   const [inspector, setInspector] = useState(false);
   const [phones, setPhones] = useState(false);
   const [copilot, setCopilot] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const demoDevice = s?.devices.find((device) => device.id === demoId);
+  const activeDemos = Object.entries(s?.battery_demos ?? {}).filter(([, demo]) => !demo.last_event_id);
+
+  function openDemo(id: string) {
+    setSelected(null);
+    setDemoId(id);
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-paper lg:h-screen lg:overflow-hidden">
@@ -37,8 +46,23 @@ export default function Console() {
           <div className="lg:col-span-2">
             <Counters s={s} />
           </div>
-          <div className="h-[420px] min-w-0 lg:h-auto lg:min-h-0">
-            <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} />
+          <div className="relative h-[420px] min-w-0 lg:h-auto lg:min-h-0">
+            <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} onSelectDevice={s.config.operations ? undefined : openDemo} />
+            {!s.config.operations && (
+              <div className="absolute left-2 top-2 z-[400] rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow dark:bg-slate-900 dark:text-slate-200">
+                {activeDemos.length > 0 ? (
+                  <select aria-label="Resume a device simulation" value="" onChange={(e) => openDemo(e.target.value)}
+                    className="max-w-56 bg-transparent text-xs font-medium text-brand-dark outline-offset-2 dark:bg-slate-900">
+                    <option value="" disabled>Resume simulation ({activeDemos.length})</option>
+                    {activeDemos.map(([id]) => {
+                      const device = s.devices.find((item) => item.id === id);
+                      const client = s.clients.find((item) => item.id === device?.client_id);
+                      return <option key={id} value={id}>{client?.name || id}'s alarm</option>;
+                    })}
+                  </select>
+                ) : "Select a green alarm to simulate it"}
+              </div>
+            )}
           </div>
           <div className="h-[680px] min-w-0 lg:row-span-2 lg:h-auto lg:min-h-0">
             <div className="grid h-full grid-cols-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
@@ -63,6 +87,10 @@ export default function Console() {
         </main>
       )}
       {s && selected !== null && <CaseDrawer caseId={selected} s={s} onClose={() => setSelected(null)} onError={setToast} />}
+      {s && demoDevice && !s.config.operations && (
+        <DeviceDemo key={demoDevice.id} device={demoDevice} s={s} onClose={() => setDemoId(null)}
+          onCase={(id) => { setDemoId(null); setSelected(id); }} />
+      )}
       {s && inspector && <ApiInspector s={s} onClose={() => setInspector(false)} />}
       {s && phones && <PhonesModal s={s} onClose={() => setPhones(false)} />}
       {s && (copilot ? <CopilotPanel onClose={() => setCopilot(false)} onOpenCase={setSelected} /> : <CopilotButton onClick={() => setCopilot(true)} />)}

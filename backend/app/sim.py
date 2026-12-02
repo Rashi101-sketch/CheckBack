@@ -14,14 +14,18 @@ from __future__ import annotations
 import asyncio
 import heapq
 import itertools
+import logging
 import random
 import time
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from .config import MELBOURNE
 from .replay import replay
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # pragma: no cover
     from .engine import Engine
@@ -73,6 +77,28 @@ class SimClock:
 Deliver = Callable[[dict], Awaitable[Any]]
 
 
+@dataclass
+class BatteryRun:
+    first_event_id: int
+    stage: str = "powering_off"
+    due: float | None = None
+    case_id: int | None = None
+    network_call_id: int | None = None
+    last_event_id: int | None = None
+    replay_old_test: bool = False
+    manual_test: bool = False
+    conditions: dict[str, bool] | None = None
+    test_seq: int | None = None
+    connected_route: str | None = None
+    reported_mobile: bool = False
+    pending_changes: dict[str, bool] = field(default_factory=dict)
+    check_network: bool = False
+
+    def move(self, stage: str, delay: float | None = None) -> None:
+        self.stage = stage
+        self.due = None if delay is None else time.monotonic() + delay
+
+
 class Simulator:
     def __init__(self, clock: SimClock, truth: dict[str, dict], devices: list[dict], outage: dict,
                  seed: int = 11) -> None:
@@ -91,6 +117,8 @@ class Simulator:
         self._queue: list[tuple[datetime, int, str, Callable[[], Awaitable[Any] | None]]] = []
         self._seq = itertools.count()
         self._twin_tasks: set[asyncio.Task] = set()
+        self.battery_runs: dict[str, BatteryRun] = {}
+        self._device_tick_at: float | None = None
         for t in truth.values():
             t.setdefault("online", True)
             t.setdefault("test_seq", 1)
@@ -175,23 +203,28 @@ class Simulator:
         if then_test_after is not None and dev_id not in self.manual:
             self.after(then_test_after, "Fresh test", lambda d=dev_id: self._send(d, "test"))
 
-    async def _send(self, dev_id: str, kind: str, route: str = "cellular") -> dict | None:
+    async def _send(self, dev_id: str, kind: str, route: str = "cellular", *,
+                    battery_demo: bool = False) -> dict | None:
         t = self.truth[dev_id]
         if route == "cellular" and not t["online"]:
             return None
         if kind == "test":
+            if battery_demo:
+                t["test_seq"] = max(t["test_seq"], self.engine.device(dev_id)["last_test_seq"] or 0)
             t["test_seq"] += 1
         dev = self.devices[dev_id]
         monitoring = self.engine.client_for_device(dev_id)["monitoring"] if self.engine else "centre"
+        payload = {"msisdn": dev["msisdn"], "kind": kind, "seq": t["test_seq"],
+                   "ts": self.clock.now().isoformat(timespec="seconds"), "route": route,
+                   "recipient": monitoring}
+        if battery_demo:
+            run = self.battery_runs[dev_id]
+            if run.conditions:
+                payload.update(defer_verification=True, demo_low_battery=run.conditions["low_battery"],
+                               auto_recovery_test=not run.conditions["low_battery"])
+            return await self.engine.on_device_signal(payload, battery_demo=True)
         if self.deliver_signal:
-            return await self.deliver_signal({
-                "msisdn": dev["msisdn"],
-                "kind": kind,                     # 'test' = fresh test; 'data' = old buffered upload
-                "seq": t["test_seq"],
-                "ts": self.clock.now().isoformat(timespec="seconds"),
-                "route": route,                   # 'cellular' or 'ethernet'
-                "recipient": "family" if monitoring == "family" else "centre",
-            })
+            return await self.deliver_signal(payload)
         return None
 
     # ------------------------------------------- actuators (what CheckBack can do)
@@ -219,7 +252,7 @@ class Simulator:
 
     def physical_restart(self, dev_id: str) -> None:
         t = self.truth[dev_id]
-        if t["profile"] == "broken":
+        if t["profile"] == "broken" or dev_id in self.active_devices:
             return  # nothing comes back
         t["online"] = False
         self.after(2, "Device restarts and reconnects", lambda d=dev_id: self._reconnect(d, then_test_after=1))
@@ -254,6 +287,331 @@ class Simulator:
     async def twin_test(self, dev_id: str) -> dict | None:
         """The SOS / test button on the phone acting as the pendant."""
         return await self._send(dev_id, "test")
+
+    # ----------------------------------------------- interactive battery demo
+    @property
+    def active_devices(self) -> set[str]:
+        return {dev_id for dev_id, run in self.battery_runs.items() if run.last_event_id is None}
+
+    def _advance_device_clock(self) -> None:
+        now = time.monotonic()
+        if self._device_tick_at is not None:
+            self.clock.jump_to(self.clock.now() + timedelta(seconds=now - self._device_tick_at))
+        self._device_tick_at = now
+
+    def set_device_conditions(self, dev_id: str, changes: dict[str, bool]) -> None:
+        previous = self.battery_runs.get(dev_id)
+        device = self.engine.device(dev_id)
+        conditions = dict(previous.conditions) if previous and previous.conditions else {
+            "power": self.truth[dev_id]["battery"] > 0,
+            "radio": True, "wifi": False, "low_battery": self.truth[dev_id]["battery"] <= 0.1,
+            "damaged": False, "charging": False,
+        }
+        changed = {key: value for key, value in changes.items() if conditions[key] != value}
+        if not changed:
+            return
+        was_active = bool(self.active_devices)
+        self.clock.pause()
+        if not was_active:
+            self._device_tick_at = None
+        self._advance_device_clock()
+        conditions.update(changed)
+        active = previous and not previous.last_event_id
+        current_route = (previous.connected_route if previous and previous.conditions
+                         else "cellular" if device["connected"] else None)
+        route_still_active = conditions["power"] and not conditions["damaged"] and (
+            (current_route == "cellular" and conditions["radio"]) or
+            (current_route == "wifi" and conditions["wifi"]))
+        harmless = (set(changed) <= {"wifi", "charging"} and
+                    ("wifi" not in changed or (current_route == "cellular" and route_still_active)) and
+                    ("charging" not in changed or not conditions["low_battery"]))
+        descriptions = {
+            "power": ("Power switched off", "Power switched on"),
+            "radio": ("Mobile radio disabled", "Mobile radio enabled"),
+            "wifi": ("Simulated Wi-Fi backup disabled", "Simulated Wi-Fi backup enabled"),
+            "low_battery": ("Battery restored to 90%", "Battery reduced to 5%"),
+            "damaged": ("Simulated hardware repaired", "Hardware damage simulated"),
+            "charging": ("Charger disconnected", "Charger connected"),
+        }
+        text = ". ".join(descriptions[key][int(value)] for key, value in changed.items()) + "."
+        case = self.engine.case(previous.case_id) if previous and previous.case_id and (active or harmless) else None
+        if harmless:
+            connection = "Mobile connection" if current_route == "cellular" else "Wi-Fi backup" if current_route else "Connection"
+            text += f" {connection} stays {'active' if route_still_active else 'offline'}."
+        elif case:
+            self.engine.set_case(case, family_test_pending=0, family_test_route=None,
+                                 status="awaiting_test", verified_at=None,
+                                 seq_at_open=self.engine.device(dev_id)["last_test_seq"],
+                                 next_action="New device change detected. Checking recovery again.")
+        event_id = self.engine.log("action", text, dev_id, case["id"] if case else None,
+                                   actor="Demo device", source="Device simulator")
+        run = previous if active else BatteryRun(event_id)
+        run.conditions = conditions
+        run.manual_test = True
+        run.connected_route = current_route if route_still_active else None
+        if not active:
+            run.reported_mobile = bool(device["connected"])
+            run.case_id = case["id"] if case else None
+        self.battery_runs[dev_id] = run
+        if harmless:
+            if not active:
+                run.move("verified" if case and case["verified_at"] else "monitoring")
+                run.last_event_id = event_id
+            return
+        run.replay_old_test = False
+        run.test_seq = None
+        run.pending_changes.update(changed)
+        if "low_battery" in changed:
+            self.truth[dev_id]["battery"] = 0.05 if conditions["low_battery"] else 0.9
+        cellular = bool(device["connected"]) and conditions["power"] and conditions["radio"] and not conditions["damaged"]
+        self.truth[dev_id]["online"] = cellular
+        self.engine.store.update("devices", "id", dev_id, {"connected": int(cellular)})
+        run.move("device_changed", 2.0)
+
+    def device_demo_route(self, dev_id: str) -> str | None:
+        run = self.battery_runs[dev_id]
+        conditions = run.conditions
+        if not conditions or not conditions["power"] or conditions["damaged"] or self.truth[dev_id]["battery"] <= 0:
+            return None
+        if conditions["radio"]:
+            return "cellular"
+        return "wifi" if conditions["wifi"] else None
+
+    async def _run_device_conditions(self, dev_id: str, run: BatteryRun) -> None:
+        eng, conditions = self.engine, run.conditions
+        self._advance_device_clock()
+        if run.stage == "device_changed":
+            mobile_connected = bool(eng.device(dev_id)["connected"])
+            mobile_lost = run.reported_mobile and not mobile_connected
+            run.case_id = await eng.demo_telemetry(dev_id, conditions, run.pending_changes,
+                                                  mobile_lost=mobile_lost, connected_route=run.connected_route,
+                                                  target_route=self.device_demo_route(dev_id),
+                                                  battery_percent=round(self.truth[dev_id]["battery"] * 100))
+            run.pending_changes.clear()
+            run.reported_mobile = mobile_connected
+            run.check_network = run.check_network or mobile_lost
+            run.move("checking" if run.check_network else "routing", 2.0)
+        elif run.stage == "checking":
+            run.network_call_id = await eng.check_battery_loss(run.case_id, defer_decision=True)
+            run.check_network = False
+            run.move("routing", 2.0)
+        elif run.stage == "routing":
+            target_route = self.device_demo_route(dev_id)
+            await eng.plan_demo_recovery(run.case_id, conditions, connected_route=run.connected_route,
+                                         target_route=target_route)
+            if conditions["charging"] and conditions["low_battery"]:
+                run.move("charging", 3.0)
+            elif target_route and target_route != run.connected_route:
+                run.move("reconnecting", 2.0)
+            elif conditions["low_battery"] or not target_route:
+                run.move("attention")
+            else:
+                run.move("ready", 2.0)
+        elif run.stage == "charging":
+            conditions["low_battery"] = False
+            self.truth[dev_id]["battery"] = 0.9
+            eng.log("signal", "Battery charged to 90% in the accelerated demo. A fresh recovery test is next.",
+                    dev_id, run.case_id, source="Provider test feed")
+            run.move("routing", 2.0)
+        elif run.stage == "reconnecting":
+            route = self.device_demo_route(dev_id)
+            if not route:
+                run.move("routing", 2.0)
+                return
+            self.truth[dev_id]["online"] = route == "cellular"
+            eng.store.update("devices", "id", dev_id, {"connected": int(route == "cellular")})
+            await self._send(dev_id, "check_in", route=route, battery_demo=True)
+            run.connected_route = route
+            run.reported_mobile = route == "cellular"
+            run.move("attention" if conditions["low_battery"] else "ready",
+                     None if conditions["low_battery"] else 2.0)
+        elif run.stage in ("ready", "awaiting_fresh_test"):
+            if not run.connected_route or conditions["low_battery"]:
+                run.move("routing", 2.0)
+                return
+            run.replay_old_test = False
+            connection = "simulated Wi-Fi backup" if run.connected_route == "wifi" else "mobile network"
+            eng.log("decision", f"Automatically requesting a fresh recovery test over the {connection}.",
+                    dev_id, run.case_id)
+            run.move("sending", 1.5)
+        elif run.stage == "sending":
+            route = run.connected_route
+            if not route:
+                run.move("routing", 2.0)
+                return
+            connection = "simulated Wi-Fi backup" if route == "wifi" else "mobile network"
+            eng.log("signal", f"Fresh test transmitted through the {connection}. Waiting for delivery.",
+                    dev_id, run.case_id, actor="Demo device", source="Device simulator")
+            run.move("testing", 2.0)
+        elif run.stage == "testing":
+            if run.replay_old_test:
+                await eng.replay_battery_test(run.case_id, run.connected_route or "cellular")
+                run.move("awaiting_fresh_test", None if conditions["low_battery"] else 2.0)
+                return
+            route = run.connected_route
+            if not route:
+                run.move("routing", 2.0)
+                return
+            self.clock.jump_to(max(self.clock.now(), datetime.fromisoformat(
+                eng.case(run.case_id)["opened_at"]) + timedelta(seconds=1)))
+            await self._send(dev_id, "test", route=route, battery_demo=True)
+            run.test_seq = eng.device(dev_id)["last_test_seq"]
+            if conditions["low_battery"]:
+                run.move("attention")
+            elif eng.case(run.case_id)["family_test_pending"]:
+                run.move("family", 2.0 if self.autopilot else None)
+            else:
+                run.move("verifying", 2.0)
+        elif run.stage == "verifying":
+            route = run.connected_route
+            if route and not conditions["low_battery"]:
+                await eng.complete_demo_test(run.case_id, run.test_seq, route)
+                self._finish_battery(dev_id, run)
+            else:
+                run.move("routing", 2.0)
+        elif run.stage == "confirming":
+            await eng.inbound_message(run.case_id, "GOT IT - the test came through",
+                                      party="Simulated family contact")
+            run.move("family_verifying", 2.0)
+        elif run.stage == "family":
+            if not self.autopilot:
+                run.move("family")
+                return
+            eng.log("action", "The simulated family contact is acknowledging the delivered test.",
+                    dev_id, run.case_id, actor="Simulated family contact", source="Person")
+            run.move("confirming", 2.0)
+        elif run.stage == "family_verifying":
+            await eng.case_action(run.case_id, "family_confirmed", actor="Simulated family contact")
+            self._finish_battery(dev_id, run)
+
+    def drain_battery(self, dev_id: str) -> None:
+        self.clock.pause()
+        self.truth[dev_id].update(online=False, battery=0)
+        self.engine.store.update("devices", "id", dev_id, {"connected": 0})
+        event_id = self.engine.log("action", "Battery depleted. The alarm powered off.", dev_id,
+                                   actor="Demo device", source="Device simulator")
+        run = self.battery_runs[dev_id] = BatteryRun(event_id)
+        run.move("powering_off", 1.1)
+
+    def charge_battery(self, dev_id: str, *, replay_old_test: bool = False, manual_test: bool = False) -> None:
+        run = self.battery_runs[dev_id]
+        run.replay_old_test = replay_old_test
+        run.manual_test = manual_test
+        self.engine.log("action", "The alarm was placed on its charger.", dev_id, run.case_id,
+                        actor="Demo device", source="Device simulator")
+        run.move("charging", 2.3)
+
+    def send_fresh_battery_test(self, dev_id: str) -> None:
+        run = self.battery_runs[dev_id]
+        run.replay_old_test = False
+        if run.conditions:
+            self._advance_device_clock()
+            self.engine.log("action", "SOS pressed. Preparing a fresh alarm test.", dev_id, run.case_id,
+                            actor="Demo device", source="Device simulator")
+            run.move("sending", 1.5)
+        else:
+            run.move("testing", 0.4)
+
+    def replay_old_battery_test(self, dev_id: str) -> None:
+        run = self.battery_runs[dev_id]
+        run.replay_old_test = True
+        if run.conditions:
+            self._advance_device_clock()
+            self.engine.log("action", "Replay old test pressed. Re-sending the previously recorded test.",
+                            dev_id, run.case_id, actor="Demo device", source="Device simulator")
+        run.move("testing", 2.0 if run.conditions else 0.4)
+
+    async def confirm_battery_receipt(self, dev_id: str) -> None:
+        run = self.battery_runs[dev_id]
+        if run.conditions:
+            self._advance_device_clock()
+            self.engine.log("action", "The simulated family contact pressed Confirm receipt.", dev_id, run.case_id,
+                            actor="Simulated family contact", source="Person")
+            run.move("confirming", 2.0)
+            return
+        await self.engine.inbound_message(run.case_id, "GOT IT - the test came through",
+                                          party="Simulated family contact")
+        await self.engine.case_action(run.case_id, "family_confirmed", actor="Simulated family contact")
+        self._finish_battery(dev_id, run)
+
+    async def run_battery_due(self) -> None:
+        for dev_id, run in tuple(self.battery_runs.items()):
+            if run.last_event_id is None:
+                try:
+                    await self._run_device_due(dev_id, run)
+                except Exception:
+                    run.due = time.monotonic() + 2.0
+                    log.exception("Device simulation step failed for %s", dev_id)
+
+    async def _run_device_due(self, dev_id: str, run: BatteryRun) -> None:
+        eng = self.engine
+        if run.stage in ("ready", "awaiting_fresh_test", "family") and eng.case(run.case_id)["verified_at"]:
+            self._finish_battery(dev_id, run)
+            return
+        if run.conditions and run.stage == "family" and self.autopilot and run.due is None:
+            run.move("family", 2.0)
+        if run.due is None or time.monotonic() < run.due:
+            return
+        if run.conditions:
+            await self._run_device_conditions(dev_id, run)
+            return
+        if run.stage == "powering_off":
+            dev = self.devices[dev_id]
+            result = await eng.on_loss_event({
+                "msisdn": dev["msisdn"], "eventTime": self.clock.now().isoformat(),
+                "lossOfConnectReason": 0 if dev["carrier"] == "Telstra" else None,
+            }, battery_demo=True)
+            run.case_id = result["case"]
+            run.move("checking", 1.1)
+        elif run.stage == "checking":
+            run.network_call_id = await eng.check_battery_loss(run.case_id)
+            run.move("off")
+        elif run.stage == "charging":
+            self.truth[dev_id]["battery"] = 1
+            eng.log("action", "Charge restored. The alarm booted and is reconnecting automatically.",
+                    dev_id, run.case_id, actor="Demo device", source="Device simulator")
+            run.move("reconnecting", 1.4)
+        elif run.stage == "reconnecting":
+            self.truth[dev_id]["online"] = True
+            await self._send(dev_id, "check_in", battery_demo=True)
+            if run.manual_test:
+                run.move("ready")
+            else:
+                run.move("testing", 1.7)
+        elif run.stage == "testing":
+            if run.replay_old_test:
+                if await eng.replay_battery_test(run.case_id):
+                    run.move("awaiting_fresh_test")
+                else:
+                    self._finish_battery(dev_id, run)
+                return
+            # The story clock is paused. Give the test a later timestamp than the loss signal.
+            self.clock.jump_to(max(self.clock.now(), datetime.fromisoformat(
+                eng.case(run.case_id)["opened_at"])) + timedelta(seconds=1))
+            await self._send(dev_id, "test", battery_demo=True)
+            if eng.case(run.case_id)["family_test_pending"]:
+                run.move("family", None if run.manual_test else 1.5)
+            else:
+                self._finish_battery(dev_id, run)
+        elif run.stage == "family":
+            await self.confirm_battery_receipt(dev_id)
+
+    def _finish_battery(self, dev_id: str, run: BatteryRun) -> None:
+        verified = self.engine.case(run.case_id)["status"] in ("verified", "closed")
+        run.move("verified" if verified else "unverified")
+        run.last_event_id = self.engine.store.one("SELECT MAX(id) AS id FROM events")["id"]
+
+    def battery_snapshot(self) -> dict:
+        return {dev_id: {"stage": run.stage, "first_event_id": run.first_event_id,
+                         "last_event_id": run.last_event_id, "network_call_id": run.network_call_id,
+                         "case_id": run.case_id, "conditions": run.conditions,
+                         "battery_percent": round(self.truth[dev_id]["battery"] * 100),
+                         "route": run.connected_route if run.conditions else None,
+                         "auto_test_pending": bool(run.conditions and run.stage in ("ready", "awaiting_fresh_test") and run.due is not None),
+                         "auto_receipt_pending": bool(run.conditions and run.stage == "family" and self.autopilot),
+                         "connecting_route": (self.device_demo_route(dev_id) if run.conditions and
+                                              self.device_demo_route(dev_id) != run.connected_route else None)}
+                for dev_id, run in self.battery_runs.items()}
 
     # --------------------------------------------- autopilot (scripted people)
     def on_guidance(self, case: dict, channel: str) -> None:

@@ -178,7 +178,7 @@ class TelstraClient:
 
     # ----------------------------------------------------------------- APIs
     async def network_status(self, suburb: str, state: str, postcode: str,
-                             demo_timeline: bool = False) -> dict:
+                             demo_timeline: bool = False, *, trace: bool = False) -> dict:
         params = {"suburb": suburb, "state": state, "postcode": postcode}
         query = urlencode(params, quote_via=quote, safe="")
         path = f"{self.s.na_path}?{query}"
@@ -190,13 +190,13 @@ class TelstraClient:
         key = (suburb.upper(), state.upper(), postcode)
         cached = self._na_cache.get(key)
         fresh_enough = cached and (self.fast_forwarding or time.monotonic() - cached[0] < NA_CACHE_SECONDS)
-        if self.s.live and demo_timeline and fresh_enough:
+        if self.s.live and demo_timeline and fresh_enough and not trace:
             # The demo clock runs fast; don't hit the sandbox for every simulated poll.
             return self.sim.rebase_network_status(cached[1], suburb, state, postcode)
         result = await self._call(
             "Network Availability", "GET", self.s.api_base.rstrip("/") + path, path,
             mock=lambda: self.sim.network_status(suburb, state, postcode),
-            summarise=summarise, dedupe=f"NA {postcode}",
+            summarise=summarise, dedupe=None if trace else f"NA {postcode}",
         )
         last = self.store.one("SELECT mode FROM api_log ORDER BY id DESC LIMIT 1") or {}
         if demo_timeline and last.get("mode") == "live":  # only the demo loop's polls use the cache

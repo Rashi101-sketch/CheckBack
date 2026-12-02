@@ -1,4 +1,4 @@
-import type { CaseDetail, Snapshot } from "./types";
+import type { BatteryAction, CaseDetail, DeviceConditions, Snapshot } from "./types";
 
 const KEY = "checkback.operator";
 
@@ -31,6 +31,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
     if (res.status === 401) throw new Error("This workspace needs an access key.");
+    if (res.status === 404 && path.startsWith("/api/sim/device/") && path.endsWith("/conditions") &&
+        (!detail.detail || detail.detail === "Not Found")) {
+      throw new Error("Device controls need the updated server. Restart CheckBack with .\\start.ps1, then refresh this page.");
+    }
     throw new Error(typeof detail.detail === "string" ? detail.detail : `Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;
@@ -57,6 +61,10 @@ export const api = {
   speed: (speed: number) => call("/api/sim/speed", { speed }),
   autopilot: (on: boolean) => call("/api/sim/autopilot", { on }),
   chapter: (id: string) => call<{ chapter: string; now: string }>("/api/sim/chapter", { id }),
+  battery: (deviceId: string, action: BatteryAction) =>
+    call<{ ok: boolean }>(`/api/sim/device/${encodeURIComponent(deviceId)}/battery`, { action }),
+  deviceConditions: (deviceId: string, changes: Partial<DeviceConditions>) =>
+    call<{ ok: boolean }>(`/api/sim/device/${encodeURIComponent(deviceId)}/conditions`, changes),
   liveCheck: () => call<{ all_live: boolean; calls: unknown[] }>("/api/telstra/live-check", {}),
   twinRestart: (deviceId: string) => call(`/api/twin/${deviceId}/restart`, {}),
   twinTest: (deviceId: string) => call(`/api/twin/${deviceId}/test`, {}),

@@ -11,7 +11,8 @@ const ORDER: { g: Group; hint: string }[] = [
 ];
 
 export function Counters({ s }: { s: Snapshot }) {
-  const views = [...deviceGroups(s).values()];
+  const groups = deviceGroups(s);
+  const views = [...groups.values()];
   const counts = new Map<Group, number>();
   for (const v of views) counts.set(v.group, (counts.get(v.group) || 0) + 1);
   const phase = phaseOf(s);
@@ -20,17 +21,22 @@ export function Counters({ s }: { s: Snapshot }) {
   const protectedN = counts.get("protected") || 0;
   const pct = affected ? Math.round((protectedN / affected) * 100) : 0;
   const sinceRestore = phase === "recovery" || phase === "settled" ? minutesBetween(s.scenario.outage_end, s.now) : null;
-  const inArea = views.filter((v) => v.group !== "outside").length;
+  const areaClients = new Set(s.clients.filter((c) => c.postcode === s.scenario.postcode).map((c) => c.id));
+  const areaDevices = s.devices.filter((d) => areaClients.has(d.client_id));
+  const inArea = areaDevices.length;
+  const areaChecking = areaDevices.filter((d) => {
+    const view = groups.get(d.id);
+    return !d.connected || (view?.case && view.group !== "protected");
+  }).length;
 
   if (phase === "before") {
     return (
       <div className="flex flex-wrap items-center gap-4 rounded-xl bg-white px-5 py-4 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
         <div className="text-3xl font-semibold tabular-nums text-ink dark:text-white">{inArea}</div>
         <div className="text-sm text-slate-600 dark:text-slate-300">
-          alarms in {s.scenario.suburb} {s.scenario.postcode}, all checked in.{" "}
+          alarms in {s.scenario.suburb} {s.scenario.postcode}. {areaChecking ? `${areaChecking} awaiting recovery.` : "All checked in."}{" "}
           <span className="text-slate-400">{s.devices.length - inArea} more in neighbouring suburbs.</span>
         </div>
-        <div className="ml-auto text-xs text-slate-400">Waiting for a Telstra signal…</div>
       </div>
     );
   }

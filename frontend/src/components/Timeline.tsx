@@ -28,14 +28,18 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
   const now = new Date(s.now).getTime();
   const pct = Math.max(0, Math.min(100, ((now - start) / (end - start)) * 100));
   const cur = currentChapter(s);
+  const batteryRunning = Object.values(s.battery_demos ?? {}).some((run) => !run.last_event_id);
+  let caption = cur.caption;
+  if (batteryRunning) caption = "Fleet playback is paused during the device simulation.";
+  else if (cur.id === "before" && Object.keys(s.battery_demos ?? {}).length) caption = "Select a green alarm to try another recovery.";
 
   return (
-    <div className="rounded-xl bg-white px-4 py-3 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="rounded-xl bg-white px-3 py-2.5 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          disabled={busy}
+          disabled={busy || batteryRunning}
           onClick={() => run(s.running ? api.pause : api.play)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-sm font-medium text-white hover:bg-ink-3 disabled:opacity-50 dark:bg-white dark:text-ink dark:hover:bg-slate-200"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-2.5 text-xs font-medium text-white hover:bg-ink-3 disabled:opacity-50 dark:bg-white dark:text-ink dark:hover:bg-slate-200"
         >
           {s.running ? <Pause size={15} /> : <Play size={15} />} {s.running ? "Pause" : "Play"}
         </button>
@@ -43,23 +47,23 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
           {s.chapters.map((c) => (
             <button
               key={c.id}
-              disabled={busy}
+              disabled={busy || batteryRunning}
               title={c.caption}
               onClick={() => run(() => api.chapter(c.id))}
               className={cx(
-                "rounded-md px-2.5 py-1.5 text-[13px] font-medium transition disabled:opacity-50",
+                "rounded-md px-2 py-1.5 text-xs font-medium transition disabled:opacity-50",
                 cur.id === c.id ? "bg-brand-light text-brand-dark ring-1 ring-brand/40" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10",
               )}
             >
-              {c.label} <span className="font-normal tabular-nums text-slate-400">{hhmm(c.at)}</span>
+              {c.label}
             </button>
           ))}
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <button disabled={busy} onClick={() => run(api.reset)} title="Start the demo again" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/10">
+          <button disabled={busy} onClick={() => run(api.reset)} aria-label="Reset demo" title="Start the demo again" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/10">
             <RotateCcw size={16} />
           </button>
-          <button onClick={() => setSettings(!settings)} title="Demo settings" className={cx("rounded-md p-2 hover:bg-slate-100 dark:hover:bg-white/10", settings ? "text-ink dark:text-white" : "text-slate-500 dark:text-slate-400")}>
+          <button onClick={() => setSettings(!settings)} aria-label="Demo settings" aria-expanded={settings} title="Demo settings" className={cx("rounded-md p-2 hover:bg-slate-100 dark:hover:bg-white/10", settings ? "text-ink dark:text-white" : "text-slate-500 dark:text-slate-400")}>
             <Settings2 size={16} />
           </button>
         </div>
@@ -67,7 +71,7 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
       <div className="relative mt-2.5 h-1.5 rounded-full bg-slate-100 dark:bg-white/10">
         <div className="absolute inset-y-0 left-0 rounded-full bg-brand transition-all duration-500" style={{ width: `${pct}%` }} />
       </div>
-      <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">{cur.caption}</p>
+      <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">{caption}</p>
       {settings && (
         <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-slate-100 pt-3 text-[13px] text-slate-600 dark:border-white/5 dark:text-slate-300">
           <span className="font-medium text-slate-700 dark:text-slate-200">Demo settings</span>

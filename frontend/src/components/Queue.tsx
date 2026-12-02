@@ -1,6 +1,6 @@
 import { ChevronDown, Star, UserRound } from "lucide-react";
 import { useMemo, useState } from "react";
-import { cx, GROUPS, hhmm } from "../lib/format";
+import { cx, deviceGroups, GROUPS, hhmm } from "../lib/format";
 import type { Case, Client, Snapshot } from "../lib/types";
 
 const LADDER = ["wait", "nudge", "device_command", "guided_restart", "visit"];
@@ -62,9 +62,11 @@ export function Queue({ s, selected, onSelect }: { s: Snapshot; selected: number
     const byDevice = new Map(s.devices.map((d) => [d.id, clients.get(d.client_id)]));
     return (c: Case) => byDevice.get(c.device_id);
   }, [s.clients, s.devices]);
-  const open = s.cases.filter((c) => c.group !== "protected" && c.group !== "offline");
-  const waiting = s.cases.filter((c) => c.group === "offline");
-  const done = s.cases.filter((c) => c.group === "protected");
+  const groups = deviceGroups(s);
+  const latest = s.cases.filter((c) => c.id === groups.get(c.device_id)?.case?.id);
+  const open = latest.filter((c) => c.group !== "protected" && c.group !== "offline");
+  const waiting = latest.filter((c) => c.group === "offline");
+  const done = latest.filter((c) => c.group === "protected");
 
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl bg-white shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
@@ -76,7 +78,7 @@ export function Queue({ s, selected, onSelect }: { s: Snapshot; selected: number
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {open.length === 0 && waiting.length === 0 && done.length === 0 && (
           <div className="px-2 py-10 text-center text-sm text-slate-400">
-            Nothing to do. When Telstra reports an outage, affected alarms appear here.
+            No alarms need recovery right now.
           </div>
         )}
         {open.map((c) => (

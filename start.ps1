@@ -18,7 +18,11 @@ $projectRoot = $PSScriptRoot
 $backend = Join-Path $projectRoot 'backend'
 $python = Join-Path $backend '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) {
-    throw 'Install the backend first (README: "Install").'
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $pythonCommand) { throw 'Install Python and the backend dependencies first (README: "Install").' }
+    $python = $pythonCommand.Source
+    & $python -c 'import fastapi, uvicorn, httpx, pydantic'
+    if ($LASTEXITCODE -ne 0) { throw 'Install the backend dependencies with python -m pip install -r backend/requirements.txt.' }
 }
 
 if ($Fleet) {
@@ -31,6 +35,11 @@ if ($Fleet) {
 if (-not $NoBuild) {
     Push-Location (Join-Path $projectRoot 'frontend')
     try {
+        if (-not (Test-Path -LiteralPath 'node_modules/vite/bin/vite.js') -or
+            -not (Test-Path -LiteralPath 'node_modules/typescript/bin/tsc')) {
+            & npm.cmd ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' }
+        }
         & npm.cmd run build
         if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed.' }
     } finally {
@@ -60,7 +69,11 @@ Write-Host "CheckBack ($what; Telstra: $Telstra) is starting at http://127.0.0.1
 Write-Host "  Console: http://127.0.0.1:$Port/console   Story: http://127.0.0.1:$Port/story   API docs: http://127.0.0.1:$Port/api/docs"
 Push-Location $backend
 try {
-    & $python -m uvicorn app.main:app --host $bind --port $Port
+    $serverArguments = @('-m', 'uvicorn', 'app.main:app', '--host', $bind, '--port', [string]$Port)
+    if (-not $Fleet) {
+        $serverArguments += @('--reload', '--reload-dir', (Join-Path $backend 'app'))
+    }
+    & $python @serverArguments
     if ($LASTEXITCODE -ne 0) { throw 'CheckBack server stopped with an error.' }
 } finally {
     Pop-Location
