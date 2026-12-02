@@ -118,7 +118,7 @@ CSS = """
 *{box-sizing:border-box;margin:0}
 body{width:1664px;height:936px;overflow:hidden;font-family:Inter,Segoe UI,sans-serif;color:#0B1B2B;
  background:radial-gradient(1000px 560px at 92% -8%,#D1FAE5 0,rgba(209,250,229,0) 70%),#F7F7F4;display:flex;align-items:center}
-.wrap{zoom:1.38;width:1206px;padding:0 58px}
+.wrap{zoom:1.2;width:1387px;padding:0 66px}
 h1{font-family:ISerif,Georgia,serif;font-weight:400;font-size:88px;line-height:1.02;letter-spacing:-.01em}
 h2{font-family:ISerif,Georgia,serif;font-weight:400;font-size:64px;line-height:1.06}
 em{color:#047857}
@@ -265,7 +265,7 @@ MONEY = """<div class=k>Who pays, and why Telstra</div>
  <div class=card><div class=lab style="margin-top:0">Phone every client after one outage · 2,000 clients</div>
   <div class=bar id=m1 style="background:#FDE68A;color:#92400E">about <span id=mh style="margin:0 8px">0</span> staff hours</div>
   <div class=lab>With CheckBack · only the alarms that need a person</div>
-  <div class=bar id=m2 style="background:#A7F3D0;color:#065F46">a fraction</div>
+  <div class=bar id=m2 style="background:#A7F3D0;color:#065F46">far less</div>
   <div class=s>Estimate: about 6 minutes a call. In our demo outage 53 calls became 6 people.</div></div>
  <div class="card pop" id=m3 style="background:#D1FAE5;border-color:#A7F3D0;text-align:center"><div class=n style="color:#065F46;font-size:96px">50c–$1</div>
   <div class=t style="color:#065F46">per alarm, per month<br>on top of the Telstra IoT SIM</div><div class=s style="color:#047857">our estimate, to be tested in a pilot</div></div>
@@ -324,7 +324,7 @@ GRAPHIC_CUES = {
     ],
     "money": [
         (0.12, "document.getElementById('m1').style.width='100%';fx.count('mh',200,1600)"),
-        (0.38, "document.getElementById('m2').style.width='22%'"),
+        (0.38, "document.getElementById('m2').style.width='38%'"),
         (0.52, "fx.on('#m3')"), (0.80, "['e1','e2','e3'].forEach((e,i)=>setTimeout(()=>fx.on('#'+e),i*260))"),
     ],
     "close": [
