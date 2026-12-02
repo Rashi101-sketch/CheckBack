@@ -34,7 +34,7 @@ if ($Fleet) {
     Remove-Item Env:CHECKBACK_FLEET -ErrorAction SilentlyContinue
 }
 
-if (-not $NoBuild) {
+if (-not $NoBuild -or -not (Test-Path -LiteralPath (Join-Path $projectRoot 'frontend\dist\index.html'))) {
     Push-Location (Join-Path $projectRoot 'frontend')
     try {
         if (-not (Test-Path -LiteralPath 'node_modules/vite/bin/vite.js') -or
@@ -67,13 +67,12 @@ if ($Phones) {
 }
 
 $what = if ($Fleet) { "operations mode, fleet: $(Split-Path -Leaf $Fleet)" } else { 'demo story' }
-Write-Host "CheckBack ($what; Telstra: $Telstra) is starting at http://127.0.0.1:$Port/"
-Write-Host "  Console: http://127.0.0.1:$Port/console   Story: http://127.0.0.1:$Port/story   API docs: http://127.0.0.1:$Port/api/docs"
+Write-Host "Starting CheckBack ($what; Telstra: $Telstra). Waiting for verified readiness."
 Push-Location $backend
 try {
-    $serverArguments = @('-m', 'uvicorn', 'app.main:app', '--host', $bind, '--port', [string]$Port)
+    $serverArguments = @((Join-Path $backend 'scripts\run_local.py'), '--host', $bind, '--port', [string]$Port)
     if (-not $Fleet -and $Reload) {
-        $serverArguments += @('--reload', '--reload-dir', (Join-Path $backend 'app'))
+        $serverArguments += @('--reload')
     }
     & $python @serverArguments
     if ($LASTEXITCODE -ne 0) { throw 'CheckBack server stopped with an error.' }
