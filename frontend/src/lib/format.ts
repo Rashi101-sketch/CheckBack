@@ -76,11 +76,12 @@ export function deviceGroups(s: Snapshot): Map<string, DeviceView> {
 }
 
 export function sourceBadge(mode: string): { label: string; cls: string } {
+  if (mode.startsWith("simulated (network twin")) return { label: "Network twin, real API format", cls: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" };
   if (mode === "simulated") return { label: "Simulated, Telstra format", cls: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" };
   if (mode.startsWith("live failed")) return { label: "Live failed → recorded", cls: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" };
   if (mode.includes("simulated timeline")) return { label: "Live + demo clock", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" };
   if (mode.startsWith("live")) return { label: "Live sandbox", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" };
-  if (mode.startsWith("proposed")) return { label: "Proposed API", cls: "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" };
+  if (mode.startsWith("proposed")) return { label: "Proposed API, running", cls: "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" };
   return { label: "Recorded sandbox", cls: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300" };
 }
 
@@ -91,6 +92,8 @@ export const SOURCE_STYLE: Record<string, string> = {
   "Location Verification": "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-400/30",
   "Location Retrieval": "bg-cyan-50 text-cyan-700 ring-cyan-200 dark:bg-cyan-500/10 dark:text-cyan-300 dark:ring-cyan-400/30",
   "Provider test feed": "bg-slate-50 text-slate-700 ring-slate-200 dark:bg-slate-500/10 dark:text-slate-300 dark:ring-slate-400/30",
+  "IoT Connectivity Service": "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-400/30",
+  "Control Center": "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-400/30",
   "Proposed API: reconnect nudge": "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-400/30",
   "SMS to device": "bg-indigo-50 text-indigo-700 ring-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-400/30",
   "SMS to family": "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/30",

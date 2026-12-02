@@ -63,6 +63,21 @@ class Settings:
     lv_url: str = os.getenv("LV_URL", "")
     lr_url: str = os.getenv("LR_URL", "")
 
+    # Evidence for the diagnosis. Both are optional: without them the demo's network twin answers in the
+    # same documented format, and operations mode decides from the signals it does have.
+    # Telstra IoT Connectivity Service API v2 (production; needs an ICM account and its own key).
+    icm_base: str = os.getenv(
+        "ICM_BASE", "https://prod.okapi.ogw.evolve.okapi.telstra.com/ogw-service-api-blue-v1/serviceapiblue/service-api")
+    icm_token_url: str = os.getenv("ICM_TOKEN_URL", "https://tapi.telstra.com/v2/oauth/token")
+    icm_client_id: str = os.getenv("ICM_CLIENT_ID", "")
+    icm_client_secret: str = field(default=os.getenv("ICM_CLIENT_SECRET", ""), repr=False)
+    # Cisco IoT Control Center REST (session details) and legacy SOAP (Send Cancel Location).
+    cc_base: str = os.getenv("CC_BASE_URL", "").rstrip("/")
+    cc_username: str = os.getenv("CC_USERNAME", "")
+    cc_api_key: str = field(default=os.getenv("CC_API_KEY", ""), repr=False)
+    cc_license_key: str = field(default=os.getenv("CC_LICENSE_KEY", ""), repr=False)
+    cc_password: str = field(default=os.getenv("CC_PASSWORD", ""), repr=False)
+
     # Operations mode: the provider's own fleet (CSV, see app/fleet.py). Empty = the demo story.
     fleet_csv: str = os.getenv("CHECKBACK_FLEET", "").strip()
 
@@ -104,6 +119,18 @@ class Settings:
     @property
     def operations(self) -> bool:
         return bool(self.fleet_csv) and not self.public_demo
+
+    @property
+    def icm_live(self) -> bool:
+        return not self.public_demo and self.mode == "live" and bool(self.icm_client_id and self.icm_client_secret)
+
+    @property
+    def cc_live(self) -> bool:
+        return not self.public_demo and self.mode == "live" and bool(self.cc_base and self.cc_username and self.cc_api_key)
+
+    @property
+    def cc_reconnect_live(self) -> bool:
+        return self.cc_live and bool(self.cc_license_key and self.cc_password)
 
     @property
     def live(self) -> bool:

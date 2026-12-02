@@ -16,7 +16,7 @@ export function TopBar({ s, connected, onInspector, onPhones, onCopilot }: {
     <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
       <Link to="/" aria-label="CheckBack home"><Brand /></Link>
       <nav aria-label="Main navigation" className="flex items-center gap-1 text-xs">
-        {[{ to: "/console", label: "Console" }, { to: "/story", label: "Guided demo" }].map((item) => <NavLink key={item.to} to={item.to}
+        {[{ to: "/console", label: "Console" }, { to: "/story", label: "Guided demo" }, { to: "/lab", label: "Fault lab" }].map((item) => <NavLink key={item.to} to={item.to}
           className={({ isActive }) => cx("rounded-md px-3 py-1.5 font-medium transition", isActive ? "bg-ink text-white dark:bg-white dark:text-ink" : "text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10")}>{item.label}</NavLink>)}
       </nav>
       <div className="ml-auto flex items-center gap-2">

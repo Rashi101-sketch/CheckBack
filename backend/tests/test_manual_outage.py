@@ -50,20 +50,26 @@ def test_manual_hexagon_is_local_and_restoration_requires_delivery_proof():
                     await post("/api/sim/play", {}, 409)
                     await post("/api/sim/chapter", {"id": "proof"}, 409)
                     await settle()
+                    backed = set(world.sim.manual_outage["backup_ids"])
+                    assert backed and backed < set(affected)  # some alarms here have a backup link at home, most do not
+                    assert world.sim.manual_outage["other_network_ids"]  # and some are on another network: unaffected
                     for dev in world.snapshot()["devices"]:
                         if dev["id"] in affected:
                             assert not dev["connected"]
                             demo = world.sim.battery_runs[dev["id"]]
-                            assert world.engine.case(demo.case_id)["status"] == "offline_explained"
                             assert demo.conditions["radio"]  # outage never changes the physical switch
-                            assert "Restore the simulated area outage" in world.engine.case(demo.case_id)["next_action"]
+                            if dev["id"] in backed:  # the backup carries a fresh test during the outage
+                                assert demo.stage == "verified" and demo.connected_route == "wifi"
+                                continue
+                            assert world.engine.case(demo.case_id)["status"] == "offline_explained"
+                            assert "Waiting for the area outage to end" in world.engine.case(demo.case_id)["next_action"]
                         else:
                             assert dev["connected"] == baseline[dev["id"]]
                     assert any(e["source"] == "Outage simulator" for e in world.snapshot()["events"])
                     assert not any("Both connection modules are disabled" in e["text"] for e in world.snapshot()["events"])
 
                     # A backup can prove delivery during the mobile outage.
-                    backup = affected[0]
+                    backup = next(d for d in affected if d not in backed)
                     await post(f"/api/sim/device/{backup}/conditions", {"wifi": True})
                     await settle()
                     assert world.sim.battery_runs[backup].stage == "verified"
@@ -75,7 +81,7 @@ def test_manual_hexagon_is_local_and_restoration_requires_delivery_proof():
                     await post(f"/api/twin/{backup}/test", {}, 409)
 
                     # Physical damage must survive restoring the network.
-                    damaged = next(d for d in affected if d != backup)
+                    damaged = next(d for d in affected if d != backup and d not in backed)
                     await post(f"/api/sim/device/{damaged}/conditions", {"damaged": True})
                     await settle()
                     await post("/api/sim/outage", {"on": False})
@@ -146,10 +152,10 @@ def test_outage_and_restoration_with_every_device_condition_combination():
                             await post(f"/api/sim/device/{dev_id}/conditions", requested)
                             await settle()
                             demo = world.sim.battery_runs[dev_id]
-                            available = requested["power"] and not requested["damaged"]
+                            expected_low = requested["low_battery"] and not requested["charging"]
+                            available = requested["power"] and not requested["damaged"] and not expected_low
                             assert demo.connected_route == ("wifi" if available and requested["wifi"] else None)
                             assert not world.engine.device(dev_id)["connected"]
-                            expected_low = requested["low_battery"] and not requested["charging"]
                             assert demo.conditions["low_battery"] == expected_low
                             assert (demo.stage == "verified") == bool(available and requested["wifi"] and not expected_low)
                             await post("/api/sim/outage", {"on": False})
@@ -159,7 +165,7 @@ def test_outage_and_restoration_with_every_device_condition_combination():
                             assert demo.connected_route == route
                             assert (demo.stage == "verified") == bool(route and not expected_low)
                             for key in ("power", "radio", "wifi", "damaged", "charging"):
-                                assert demo.conditions[key] == requested[key]
+                                assert demo.conditions[key] == (requested[key] and not expected_low if key == "power" else requested[key])
                             await post(f"/api/sim/device/{dev_id}/conditions", HEALTHY)
                             await settle()
                             assert world.sim.battery_runs[dev_id].stage == "verified"

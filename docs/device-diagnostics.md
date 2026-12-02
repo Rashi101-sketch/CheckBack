@@ -1,6 +1,6 @@
 # Explaining an alarm's last disconnection
 
-CheckBack now keeps a small evidence record for each alarm and explains supported causes. It does not infer a physical component failure from silence alone. Open **Why this happened** in a device popup or recovery case to see the last received service readings, observation times, possible causes, next checks and whether technical/engineer review is indicated.
+CheckBack now keeps a small evidence record for each alarm and explains supported causes. It does not infer a physical component failure from silence alone. Open **Why it dropped** in a device popup or recovery case to see the last received service readings, observation times, possible causes, next checks and whether technical/engineer review is indicated.
 
 ## The investigation
 
@@ -64,7 +64,7 @@ GET `/api/devices/{device_id}/diagnosis` returns the evidence and recommendation
 
 ## Demo and production boundaries
 
-The demo seeds synthetic healthy reports, labelled **Device simulator**. Graceful power/radio shutdown can send an intent before disconnecting. Sudden damage cannot upload a diagnostic result after losing both routes; it leaves an unexplained loss. Low-battery changes report while a route is still available. Recovery publishes a new observation after check-in.
+The demo seeds synthetic healthy reports, labelled **Device simulator**. Graceful power/radio shutdown can send an intent before disconnecting. Sudden damage cannot upload a diagnostic result after losing both routes; it leaves an unexplained loss. The Battery drained control can send a final low-battery warning while a route is still available, then sets actual battery to 0% and cuts power. Charging restores 90%, restarts the alarm automatically and continues verification; an explicit manual power-off is preserved. The compatible API field remains named low_battery. Recovery publishes a new observation after check-in.
 
 The backend, ingestion contract, diagnostic rules, UI and reference reporter are implemented. Reading real battery/sensor/OEM fault information still requires an alarm manufacturer's supported interface or the provider's telemetry integration. The project does not install firmware on existing commercial alarms, and cannot guarantee that every physical failure has remotely observable evidence.
 

@@ -1,21 +1,26 @@
 # CheckBack
 
-**When the network comes back, CheckBack makes sure every alarm does too, and that a named person is fixing the ones that don't.**
+**An alarm goes silent. CheckBack asks the network whose problem it is, takes the one step that can work, and proves the alarm is back.**
 
-Team NovaSync's entry for Telstra IoT Fest 2026 (card D1850), built on four Telstra IoT network APIs.
+Team NovaSync's entry for Telstra IoT Fest 2026 (card D1850), built on four featured Telstra IoT network APIs, two more for the diagnosis, and a working reference implementation of the API we propose.
+
+> **For the finale:** the 10-minute run sheet is [docs/pitch-10min.md](docs/pitch-10min.md). What changed on 2 December and why is in [docs/audit-2026-12-02.md](docs/audit-2026-12-02.md).
 
 ## Why it matters, and who it's for
 
 About 400,000 Australians, many of them older people living alone, rely on a monitored personal alarm with a SIM inside ([MTAA](https://www.mtaa.org.au/3Gshutoff)). After a mobile outage, the network comes back, but some alarms don't. Providers told us they **phone every customer** to find out which ones, which can take hours or a full day. Meanwhile someone may be wearing an alarm that can't call for help.
 
+And on an ordinary day, when one alarm goes quiet, providers told us they ring the customer and ask them to **switch it off and on**, whatever is actually wrong. A restart can't fix a suspended SIM, can't reach a flat battery, and isn't needed for a stale session the network could clear itself.
+
 CheckBack is for the **monitoring team at a personal-alarm provider**, and for **Telstra**, which can offer it on its IoT SIMs. It:
 1. uses Telstra's network signals to work out **which alarms were affected**;
-2. waits for each alarm to **prove it works**: a fresh test, sent after the network is back, that reached the monitoring centre or a family member;
-3. **fixes what it can remotely**: a paced reconnect nudge, an SMS command, or restart steps texted to family;
-4. gives **every remaining case to a named person**, highest risk first;
-5. raises an **unexplained silence** (an alarm silent where there's no outage) as a welfare check straight away.
+2. **diagnoses each silent alarm from network evidence**: is it the network, the SIM, a stale connection, the device, or power? ([how](docs/triage.md));
+3. takes **the one step that can work for that cause**, and skips the ones that can't: a paced network reconnect, an SMS command, a SIM fix with Telstra, or a text to family with the right ask (charge it, press for a test, restart it);
+4. waits for each alarm to **prove it works**: a fresh test, sent after the network is back, that reached the monitoring centre or a family member;
+5. gives **every remaining case to a named person**, highest risk first;
+6. raises an **unexplained silence** (an alarm silent where there's no outage) as a welfare check straight away. It never reads silence as a medical event.
 
-In our demo outage: **46 of 47 affected alarms proven protected, 6 people needed, instead of calling all 53.** The business case for Telstra is in [docs/commercial-model.md](docs/commercial-model.md).
+In our demo outage: **46 of 47 affected alarms proven protected, 6 people needed, instead of calling all 53.** Of the 20 alarms that got stuck, **14 were fixed without contacting anyone**, and 9 remote steps that could not have worked were never tried. The business case for Telstra is in [docs/commercial-model.md](docs/commercial-model.md).
 
 ## How it works
 
@@ -28,7 +33,8 @@ In our demo outage: **46 of 47 affected alarms proven protected, 6 people needed
 | 3 | See which alarm SIMs dropped off, and why | **IoT Loss of Connectivity** (webhook) |
 | 4 | Is the pendant inside the outage? | **Location Verification** (in / out / partly, never a position) |
 | 5 | Where is a silent pendant, and is there an outage there? | **Location Retrieval** + Network Availability |
-| 6 | Fix it, cheapest first | Wait → reconnect nudge (an API we propose) → SMS command → family text that an operator approves, or a call → visit |
+| 6 | Diagnose: whose problem is it? | **IoT Connectivity Service** (SIM active, blocked, last connected) + **Control Center** session details + the reason code from Loss of Connectivity |
+| 6b | Take the step that fits the cause | Reconnect nudge (the API we propose, running as a reference implementation) · SMS command · SIM fix with Telstra · family text that an operator approves, or a call · visit |
 | 7 | Proof | The provider's test feed (`POST /api/device-signals`) |
 | 8 | People decide | Console ranked by risk, evidence for every decision, Gemini Copilot (drafts only) |
 | 9 | Report | Time to protected, people needed, calls avoided |
@@ -80,6 +86,7 @@ Then open http://127.0.0.1:8000. The script builds the web app first; add `-NoBu
 | `/` | Landing page: the problem, who it's for, how it works, the architecture |
 | `/story` | **Story mode**: the 3-minute demo as a story driving the live system. Arrow keys move through it; `?step=ken` opens one moment |
 | `/console` | Recovery console: map, priority queue, case evidence, Copilot, API inspector, phones |
+| `/lab` | **Fault lab**: break a working alarm four ways (stale session, hung software, suspended SIM, switched off) and watch the evidence, the verdict, the step and the proof |
 | `/proof` | The same outage, three ways: wait for the daily test, call everyone, or CheckBack |
 | `/report` | The outage report for the provider's manager, with CSV export |
 | `/architecture` | The architecture diagram, full screen |
@@ -103,6 +110,7 @@ CheckBack takes three inputs. Nothing else is needed to run a real fleet.
 | `age`, `lives_alone`, `risk` | no | `lives_alone` is yes/no; `risk` is low, medium or high (sets priority) |
 | `monitoring`, `contact_name`, `contact_phone` | no | `monitoring` is `centre` or `family` (family-monitored alarms send tests to family) |
 | `kind`, `backup_route`, `battery_hours` | no | `home_unit` or `mobile_pendant`; `none`, `ethernet`, `wifi` or `unknown` |
+| `iccid`, `imei` | no | `iccid` lets CheckBack read Control Center session details; `imei` lets it spot a SIM moved to another device |
 
 Bad rows are reported by line number (for example `line 7: postcode '30x3' must be four digits`), and the server won't start on a bad file.
 
@@ -118,6 +126,14 @@ curl.exe -X POST http://127.0.0.1:8000/api/device-signals -H "Content-Type: appl
 - `ts` is the time the test was sent. Only a test sent after the network was restored counts.
 - The key header is only needed when `CHECKBACK_INGEST_TOKEN` is set, which it must be in deployment.
 
+**4. Ask why an alarm is silent (optional, for a monitoring platform).** One call returns the SIM record, the session and the verdict, and changes nothing:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/v1/triage -H "Content-Type: application/json" -d '{\"msisdn\":\"61400010004\"}'
+```
+
+**The reconnect API we propose** runs at `POST /api/proposed/reconnect/v0/requests` (spec: [docs/api/reconnect-v0.yaml](docs/api/reconnect-v0.yaml)). It answers 202 with a queue position, or refuses and says why.
+
 ## Settings
 
 | Variable | What it does |
@@ -131,6 +147,9 @@ curl.exe -X POST http://127.0.0.1:8000/api/device-signals -H "Content-Type: appl
 | `CHECKBACK_OPERATOR_TOKEN`, `CHECKBACK_INGEST_TOKEN` | Separate keys (32+ characters) for staff and for feeds |
 | `CHECKBACK_PUBLIC_DEMO` | `1` for a public, read-mostly simulation (no live Telstra calls, no feeds) |
 | `NUDGE_RATE_PER_MIN` | How many reconnect nudges per minute (protects the network) |
+| `ICM_CLIENT_ID`, `ICM_CLIENT_SECRET` | Telstra IoT Connectivity Service key (production; needs an ICM account). Without it the demo's network twin answers in the same format |
+| `CC_BASE_URL`, `CC_USERNAME`, `CC_API_KEY` | Cisco IoT Control Center REST, for session details |
+| `CC_PASSWORD`, `CC_LICENSE_KEY` | Control Center SOAP, for Send Cancel Location (untested against a live tenant) |
 | `CHECKBACK_DB`, `PORT` | Database file (defaults to the temp folder) and port |
 
 ## What's real and what's simulated
@@ -140,17 +159,19 @@ curl.exe -X POST http://127.0.0.1:8000/api/device-signals -H "Content-Type: appl
 | All four Telstra APIs, called from our server. Verified live on 30 Nov 2026: [evidence](docs/evidence/live-2026-11-30/README.md) | The demo fleet's clients and alarms |
 | The outage: the sandbox's own Network Availability record for Footscray 3011 | The outage ending (the sandbox record is always "current") |
 | Location Verification TRUE / FALSE / PARTIAL and Location Retrieval areas, chosen by the sandbox's test numbers | Loss events: the sandbox accepts subscriptions but never sends events, so they're sent in Telstra's documented format |
-| The Copilot's Gemini answers | People's replies when no phone is playing them; the reconnect nudge (a proposed API) |
+| The Copilot's Gemini answers | People's replies when no phone is playing them |
+| The diagnosis rules, and the reconnect API with its guardrails and pacing | The network's answers to the diagnosis (a network twin, in the documented format of the IoT Connectivity Service and Control Center session APIs) |
 
 In operations mode, nothing in the right-hand column is simulated.
 
 ## Project layout
 
 ```
-backend/app/      engine.py (recovery engine) · telstra.py (API adapters) · fleet.py (CSV loader)
+backend/app/      engine.py (recovery engine) · triage.py (diagnosis rules) · reconnect.py (proposed API)
+                  nettwin.py (demo network twin) · telstra.py (API adapters) · fleet.py (CSV loader)
                   ops.py (operations mode) · copilot.py (Gemini + rules) · realtime.py (WebSocket)
                   store.py (SQLite) · security.py · scenario.py + sim.py (demo story only)
-backend/tests/    52 tests · backend/scripts/ rehearse.py, smoke_telstra.py, capture_fixtures.py
+backend/tests/    110 tests · backend/scripts/ rehearse.py, smoke_telstra.py, capture_fixtures.py
 frontend/src/     pages/ (landing, console, story, proof, report, architecture, deck, phones) · components/
 examples/         fleet-example.csv
 docs/             architecture, commercial model, API evidence, demo runbook, Q&A, submission pack
@@ -163,7 +184,7 @@ cd backend; .\.venv\Scripts\python.exe -m pytest -q; .\.venv\Scripts\python.exe 
 cd ..\frontend; npm run build
 ```
 
-The 52 tests cover the full story scenario, the phone-driven live moment, the Copilot, operations mode (fleet import, real-signal flow, demo controls switched off), security and realtime. `rehearse.py` checks that two runs give identical results. `scripts/smoke_telstra.py --api all` checks the live sandbox.
+The 110 tests cover the diagnosis rules, the reconnect API's refusals, the fault lab, the full story scenario, the phone-driven live moment, the Copilot, operations mode (fleet import, real-signal flow, demo controls switched off), security and realtime. `rehearse.py` checks that two runs give identical results. `scripts/smoke_telstra.py --api all` checks the live sandbox.
 
 ## Deploy
 
@@ -171,6 +192,7 @@ There's a Render blueprint in `render.yaml` (one container, from the `Dockerfile
 
 ## More
 
+- [How a silent alarm is diagnosed](docs/triage.md) · [Reconnect API spec](docs/api/reconnect-v0.yaml) · [Audit and rebuild, 2 Dec](docs/audit-2026-12-02.md) · [10-minute run sheet](docs/pitch-10min.md)
 - [Architecture](docs/architecture.md) · [Commercial case for Telstra](docs/commercial-model.md) · [How each API drives a decision](docs/apis-and-signals-v3.md)
 - [Demo runbook](docs/demo-runbook.md) · [Q&A prep](docs/qa-prep.md) · [Pitch story](docs/pitch-story-v3.md) · [Video script](docs/video-script.md)
 - [D1850 submission pack](docs/submission-v3.md) · [Two-page brief (PDF)](docs/submission/checkback-v3-brief.pdf) · [Live API evidence](docs/evidence/live-2026-11-30/README.md) · [Sandbox audit](docs/api-audit-2026-11-29.md)

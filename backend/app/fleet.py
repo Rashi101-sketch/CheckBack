@@ -5,7 +5,8 @@ One row per alarm. Most monitoring platforms can export this from their client l
 Required columns: client_id, name, suburb, state, postcode, lat, lon, device_id, msisdn, carrier, model
 Optional columns: age, lives_alone (yes/no), risk (low/medium/high), monitoring (centre/family),
                   contact_name, contact_phone, kind (home_unit/mobile_pendant),
-                  backup_route (none/ethernet/wifi/unknown), battery_hours
+                  backup_route (none/ethernet/wifi/unknown), battery_hours,
+                  iccid (for Control Center session lookups), imei (to spot a SIM moved to another device)
 
 Template: examples/fleet-example.csv. Unknown device models are accepted with generic restart steps;
 the provider replaces those with its approved procedure.
@@ -100,6 +101,8 @@ def _row(row: dict[str, str]) -> tuple[dict, dict]:
         "backup_status": "configured" if backup in ("ethernet", "wifi") else "not_recorded",
         "battery_hours": float(row["battery_hours"]) if row.get("battery_hours") else 24.0,
         "connected": 1, "last_test_seq": 0,
+        "iccid": "".join(ch for ch in row.get("iccid", "") if ch.isdigit()) or None,
+        "imei": "".join(ch for ch in row.get("imei", "") if ch.isdigit()) or None,
     }
     return client, device
 

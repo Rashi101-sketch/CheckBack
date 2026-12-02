@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -27,6 +27,8 @@ from .engine import Engine, iso
 from .diagnostics import HealthBatch, HealthReport
 from .fleet import load_fleet
 from .ops import LiveField
+from .nettwin import FAULTS
+from .reconnect import PATH as RECONNECT_PATH
 from .realtime import hub
 from .replay import replay
 from .scenario import AREA, build_fleet, chapters, demo_start, outage_from_record
@@ -236,14 +238,18 @@ app.add_middleware(SecurityBoundary)
 
 
 # ------------------------------------------------------------------ webhook
-@app.post(WEBHOOK_PATH)
+@app.post(WEBHOOK_PATH, status_code=202)
 async def loss_of_connectivity_webhook(payload: Any = Body(...)) -> dict:
-    """Telstra IoT Loss of Connectivity notifications: {msisdn, eventTime, lossOfConnectReason}."""
+    """Telstra IoT Loss of Connectivity notifications.
+
+    Telstra's documented callback is {subscriptionId, monitoringEventReports: [{monitoringType, msisdn,
+    lossOfConnectReason, eventTime}]}, answered with 202. A bare event or a list of them is accepted too.
+    """
     events: list[dict] = []
     if isinstance(payload, list):
         events = payload
     elif isinstance(payload, dict):
-        nested = payload.get("events") or payload.get("notifications")
+        nested = payload.get("monitoringEventReports") or payload.get("events") or payload.get("notifications")
         events = nested if isinstance(nested, list) else [payload]
     if not events or len(events) > 100 or any(not isinstance(e, dict) or not isinstance(e.get("msisdn"), str)
                                              or len(e["msisdn"]) > 20 for e in events):
@@ -290,6 +296,82 @@ async def device_diagnosis(device_id: str) -> dict:
     async with world.lock:
         _known_device(device_id)
         return world.engine.diagnosis(device_id)
+
+
+# ------------------------------------------------------------------ diagnosis and the reconnect API
+class PhoneDevice(Input):
+    phoneNumber: str = Field(pattern=r"^\+?[0-9]{8,15}$")
+
+
+class ReconnectRequest(Input):
+    device: PhoneDevice
+    reason: str = Field(default="", max_length=120)
+
+
+class TriageRequest(Input):
+    msisdn: str = Field(pattern=r"^\+?[0-9]{8,15}$")
+
+
+@app.post("/api/v1/triage")
+async def triage_alarm(body: TriageRequest) -> dict:
+    """Why is this alarm silent, and what would fix it? Read-only: evidence and a verdict, no action taken.
+
+    For a monitoring platform: one call per silent alarm instead of one phone call per customer.
+    """
+    async with world.lock:
+        dev = world.engine.device_by_msisdn(body.msisdn)
+        if not dev:
+            raise HTTPException(404, "This number is not an alarm in this fleet")
+        return await world.engine.triage_report(dev)
+
+
+@app.post(RECONNECT_PATH)
+async def reconnect_request(body: ReconnectRequest) -> JSONResponse:
+    """The API we propose Telstra adds, running as a reference implementation (app/reconnect.py).
+
+    202 with a queue position, or a refusal that says why the reconnect cannot work or would do harm.
+    """
+    async with world.lock:
+        status, answer = await world.engine.reconnect.request(body.device.phoneNumber, body.reason)
+    return JSONResponse(answer, status_code=status)
+
+
+@app.get(RECONNECT_PATH + "/{request_id}")
+async def reconnect_status(request_id: str) -> JSONResponse:
+    async with world.lock:
+        status, answer = world.engine.reconnect.get(request_id)
+    return JSONResponse(answer, status_code=status)
+
+
+class Fault(Input):
+    fault: Literal["sim_suspended", "sim_blocked", "stale_session", "app_hung", "powered_off", "clear"]
+
+
+@app.post("/api/sim/network/{device_id}")
+async def network_fault(device_id: str, body: Fault) -> dict:
+    """Fault lab: put one healthy alarm into a state providers meet every day, and watch the diagnosis."""
+    if world.operations:
+        raise HTTPException(409, "Operations mode runs on real signals: the demo controls are switched off.")
+    assert body.fault in FAULTS
+    async with world.lock:
+        _known_device(device_id)
+        sim, dev = world.sim, world.engine.device(device_id)
+        if device_id in sim.manual or device_id in sim.family_manual or device_id in sim.active_devices:
+            raise HTTPException(409, "This alarm is being played by a phone or the device simulator.")
+        if body.fault == "clear":
+            if not sim.truth[device_id].get("fault"):
+                raise HTTPException(409, "This alarm has no fault to clear.")
+            await sim.clear_fault(device_id)
+        else:
+            if dev["carrier"] != "Telstra":
+                raise HTTPException(409, "Choose an alarm on the Telstra network: the network cannot see the others.")
+            if world.engine.open_case(device_id) or not sim.truth[device_id]["online"]:
+                raise HTTPException(409, "Choose an alarm that is working and has no open case.")
+            if world.engine.current_outages() or (sim.manual_outage and sim.manual_outage["active"]):
+                raise HTTPException(409, "Wait for the outage to end: the lab is for a silence no outage explains.")
+            await sim.inject_fault(device_id, body.fault)
+        world.clock.play()
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ console
@@ -769,6 +851,7 @@ if FRONTEND_DIST.exists():
     @app.get("/story", include_in_schema=False)
     @app.get("/pitch", include_in_schema=False)
     @app.get("/architecture", include_in_schema=False)
+    @app.get("/lab", include_in_schema=False)
     @app.get("/pendant/{device_id}", include_in_schema=False)
     @app.get("/family/{device_id}", include_in_schema=False)
     async def index(device_id: str | None = None) -> FileResponse:

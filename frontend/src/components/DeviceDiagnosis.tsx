@@ -15,7 +15,40 @@ function reading(key: string, value: string | number | boolean) {
   return String(value).replaceAll("_", " ");
 }
 
-export function DeviceDiagnosis({ deviceId, version }: { deviceId: string; version: number }) {
+const RANK_STYLE: Record<number, { bar: string; chip: string; width: string }> = {
+  3: { bar: "bg-emerald-500", chip: "bg-protected-soft text-protected-ink", width: "100%" },
+  2: { bar: "bg-amber-400", chip: "bg-person-soft text-person-ink", width: "62%" },
+  1: { bar: "bg-slate-300 dark:bg-white/20", chip: "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400", width: "24%" },
+  0: { bar: "bg-slate-200 dark:bg-white/10", chip: "bg-slate-100 text-slate-400 line-through dark:bg-white/10", width: "4%" },
+};
+
+/** The server's answer to "why is this alarm silent?": the likeliest cause first, and what to do about it. */
+function LikelyCause({ ranking }: { ranking: NonNullable<Diagnosis["ranking"]> }) {
+  const top = ranking.top!;
+  return <section aria-label="Most likely cause" className="mt-3 overflow-hidden rounded-xl border border-emerald-500/40 bg-white dark:bg-slate-900">
+    <div className="bg-protected-soft px-3 py-2.5">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-protected-ink/80">Most likely cause</p>
+      <p className="text-lg font-semibold leading-tight text-protected-ink">{top.title}</p>
+      <p className="mt-0.5 text-xs text-protected-ink/90">{top.why}</p>
+    </div>
+    <ol className="space-y-1.5 px-3 py-2.5">
+      {ranking.ranked.map((item) => {
+        const style = RANK_STYLE[item.score] ?? RANK_STYLE[1];
+        return <li key={item.code} title={item.why} className="grid grid-cols-[minmax(0,1fr)_84px_78px] items-center gap-2 text-xs">
+          <span className={cx("truncate", item.score === 0 ? "text-slate-400 line-through" : "font-medium text-slate-700 dark:text-slate-200")}>{item.title}</span>
+          <span className="h-1.5 rounded-full bg-slate-100 dark:bg-white/5"><span className={cx("block h-full rounded-full transition-all duration-500", style.bar)} style={{ width: style.width }} /></span>
+          <span className={cx("rounded px-1.5 py-0.5 text-center text-[10px] font-semibold", style.chip)}>{item.rank}</span>
+        </li>;
+      })}
+    </ol>
+    <div className="grid gap-px border-t border-slate-200 bg-slate-200 text-xs dark:border-white/10 dark:bg-white/10 sm:grid-cols-2">
+      <p className="bg-white px-3 py-2 dark:bg-slate-900"><b className="text-protected-ink">Do</b> · {ranking.do}</p>
+      <p className="bg-white px-3 py-2 text-slate-500 dark:bg-slate-900 dark:text-slate-400"><b className="text-urgent-ink">Skip</b> · {ranking.dont}</p>
+    </div>
+  </section>;
+}
+
+export function DeviceDiagnosis({ deviceId, version, ranked = false }: { deviceId: string; version: number; ranked?: boolean }) {
   const [data, setData] = useState<Diagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(true);
@@ -37,7 +70,7 @@ export function DeviceDiagnosis({ deviceId, version }: { deviceId: string; versi
     }
     setData(null);
     load();
-    const timer = window.setInterval(load, 2000);
+    const timer = window.setInterval(load, ranked ? 700 : 2000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [deviceId]);
 
@@ -45,10 +78,13 @@ export function DeviceDiagnosis({ deviceId, version }: { deviceId: string; versi
   const first = data.causes[0];
   const engineer = data.engineer === "recommended" ? "Technical / engineer review recommended" :
     data.engineer === "undetermined" ? "Engineer need not established" : "No engineer indicated by this evidence";
-  return <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs dark:border-white/10 dark:bg-white/5">
+  return <>
+    {ranked && data.ranking?.silent && data.ranking.top && <LikelyCause ranking={data.ranking} />}
+    {/* In the device dialog the ranking above says it all; the full health record stays in the recovery case. */}
+    <details hidden={ranked} className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs dark:border-white/10 dark:bg-white/5">
     <summary className="flex cursor-pointer list-none items-start gap-2 px-3 py-2.5">
       <Activity size={14} className="mt-0.5 shrink-0 text-brand-dark" />
-      <span className="min-w-0 flex-1"><span className="font-semibold">Why this happened</span>
+      <span className="min-w-0 flex-1"><span className="font-semibold">Why it dropped · device health record</span>
         <span className="mt-0.5 block text-slate-600 dark:text-slate-300">{data.summary} · {first.certainty}</span>
       </span><ChevronDown size={14} className="mt-0.5 shrink-0 text-slate-400" />
     </summary>
@@ -83,5 +119,6 @@ export function DeviceDiagnosis({ deviceId, version }: { deviceId: string; versi
       <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{data.limitations}</p>
       {error && <p role="alert" className="text-amber-700">Latest refresh failed · showing previously received evidence.</p>}
     </div>
-  </details>;
+  </details>
+  </>;
 }

@@ -113,7 +113,7 @@ export default function Landing() {
               When the network comes back, <em className="text-brand-dark">every alarm</em> should too.
             </h1>
             <p className="mt-6 max-w-xl text-[19px] leading-relaxed text-slate-600 dark:text-slate-300">
-              After a mobile outage, alarm providers ring every customer to check their personal alarm still works. CheckBack uses Telstra's network signals to prove which ones are back, fixes what it can remotely, and gives every remaining case to a named person.
+              When a personal alarm goes silent, providers ring the customer and ask them to switch it off and on, whatever is wrong. CheckBack asks Telstra's network whose problem it is, takes the one step that can work, proves the alarm is back, and gives every remaining case to a named person.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/story" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 font-medium text-white shadow-lg hover:bg-ink-3 dark:bg-white dark:text-ink dark:hover:bg-slate-200">
@@ -121,6 +121,9 @@ export default function Landing() {
               </Link>
               <Link to="/console" className="inline-flex items-center gap-2 rounded-full px-6 py-3.5 font-medium text-ink ring-1 ring-slate-300 hover:bg-white dark:text-white dark:ring-white/20 dark:hover:bg-white/10">
                 Open the live console <ArrowRight size={18} />
+              </Link>
+              <Link to="/lab" className="inline-flex items-center gap-2 rounded-full px-6 py-3.5 font-medium text-ink ring-1 ring-slate-300 hover:bg-white dark:text-white dark:ring-white/20 dark:hover:bg-white/10">
+                Break an alarm yourself <ArrowRight size={18} />
               </Link>
             </div>
             <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-slate-500 dark:text-slate-400">
@@ -234,10 +237,10 @@ export default function Landing() {
           {[
             { n: "01", t: "Innovation & system thinking", q: "Not just a dashboard, but a system that reacts and decides.", e: ["Signals combined into decisions: Ken's case uses three APIs", "A recovery ladder that acts, paced to protect the network", "A Copilot that drafts; people approve"], to: "/story?step=ken", cta: "Ken's decision" },
             { n: "02", t: "Customer value & use case", q: "Why this matters.", e: ["Problem from provider calls: they ring every customer", "53 calls become 6 named people in the demo", "Families get exact steps, not worry"], to: "/proof", cta: "Same outage, three ways" },
-            { n: "03", t: "Use of network APIs & signals", q: "APIs are core to the solution, not add-ons.", e: ["Every API changes a decision", "All four called live from our server", "Five APIs we'd ask Telstra for"], to: "/console", cta: "Open the API inspector" },
+            { n: "03", t: "Use of network APIs & signals", q: "APIs are core to the solution, not add-ons.", e: ["Every API changes a decision", "All four called live from our server", "Two more read the SIM and its session for the diagnosis"], to: "/lab", cta: "Break an alarm in the fault lab" },
             { n: "04", t: "Technical execution & demo", q: "I can see this working in the real world.", e: ["Live sandbox, real phones as pendant and family", "Same result every run; works offline", "49 automated tests"], to: "/story", cta: "Watch the story" },
             { n: "05", t: "Feasibility & commercial", q: "Telstra could actually pilot this.", e: ["Shadow pilot: 1 provider, 3 postcodes, 3 months", "Provider pays per device; Telstra earns API calls + SIMs", "Outage report a manager can use"], to: "/report", cta: "Outage report" },
-            { n: "★", t: "Bonus: agentic AI, simulation, new APIs", q: "What the organisers asked to see.", e: ["Recovery Copilot with read-only tools", "Repeatable outage simulation on real records", "Reconnect nudge and four more proposed APIs"], to: "/console", cta: "Ask the Copilot" },
+            { n: "★", t: "Bonus: agentic AI, simulation, new APIs", q: "What the organisers asked to see.", e: ["Recovery Copilot with read-only tools", "Repeatable outage simulation on real records", "The reconnect API we propose runs here, and refuses what it can't fix"], to: "/lab", cta: "See the API say no" },
           ].map((c) => (
             <div key={c.t} className="card flex flex-col p-6">
               <div className="flex items-baseline gap-3"><span className="font-display text-3xl text-brand-dark">{c.n}</span><span className="font-semibold text-ink dark:text-white">{c.t}</span></div>

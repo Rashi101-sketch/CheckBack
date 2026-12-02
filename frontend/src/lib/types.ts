@@ -29,6 +29,14 @@ export interface Diagnosis {
   last_test_signal_at: string | null;
   health_overdue: boolean;
   current_findings: { title: string; at: string; next_check: string }[];
+  /** The usual causes of a silent alarm, ordered by how well the evidence supports each. */
+  ranking?: {
+    silent: boolean;
+    ranked: { code: string; title: string; score: number; rank: string; why: string }[];
+    top: { code: string; title: string; why: string } | null;
+    do: string;
+    dont: string;
+  };
   source: string;
   last_known_services: { key: string; label: string; value: string | number | boolean; at: string; fresh_at_loss: boolean }[];
   causes: { code: string; title: string; certainty: string; evidence: string[]; next_check: string; engineer: string }[];
@@ -39,6 +47,44 @@ export interface Diagnosis {
   engineer: string;
   limitations: string;
 }
+
+/** The verdict from app/triage.py: whose problem it is, the evidence, and the step that can work. */
+export interface Verdict {
+  code: string;
+  title: string;
+  cause: "network" | "subscription" | "connection" | "device" | "power" | "unknown";
+  cause_label: string;
+  confidence: string;
+  action: "wait" | "nudge" | "device_command" | "guided_restart" | "guided_charge" | "sim_admin" | "visit" | "person";
+  why_action: string;
+  customer_contact: boolean;
+  evidence: { text: string; source: string }[];
+  ruled_out: string[];
+  skipped: { rung: string; why: string; minutes: number }[];
+  source: string;
+  at?: string;
+}
+
+export interface ReconnectStatus {
+  requestId: string;
+  status: "QUEUED" | "SENT" | "REATTACHED" | "NO_EFFECT" | "CANCELLED";
+  queuePosition: number | null;
+  pace: { perMinute: number };
+  requestedAt: string;
+  sentAt: string | null;
+  reattachedAt: string | null;
+}
+
+export interface TriageReport {
+  device_id: string;
+  as_of: string;
+  silent: boolean;
+  case_id: number | null;
+  network: { sim: Record<string, unknown> | null; session: Record<string, unknown> | null };
+  verdict: Verdict | null;
+}
+
+export type Fault = "sim_suspended" | "sim_blocked" | "stale_session" | "app_hung" | "powered_off" | "clear";
 
 export interface Device {
   id: string;
@@ -90,6 +136,8 @@ export interface Case {
   fixed_by: string | null;
   family_test_pending: number;
   people_needed: number;
+  diagnosis: Verdict | null;
+  tried: string[];
 }
 
 export interface Outage {
@@ -158,13 +206,14 @@ export interface DeviceConditions {
 }
 
 export interface BatteryDemo {
-  stage: "powering_off" | "checking" | "off" | "charging" | "reconnecting" | "ready" | "testing" | "awaiting_fresh_test" | "family" | "verified" | "unverified" | "device_changed" | "routing" | "attention" | "monitoring" | "sending" | "verifying" | "confirming" | "family_verifying";
+  stage: "powering_off" | "checking" | "off" | "charging" | "restarting" | "reconnecting" | "ready" | "testing" | "awaiting_fresh_test" | "family" | "verified" | "unverified" | "device_changed" | "routing" | "attention" | "monitoring" | "sending" | "verifying" | "confirming" | "family_verifying";
   first_event_id: number;
   last_event_id: number | null;
   network_call_id: number | null;
   case_id: number | null;
   conditions?: DeviceConditions | null;
   battery_percent?: number;
+  power_requested?: boolean;
   route?: "cellular" | "wifi" | null;
   connecting_route?: "cellular" | "wifi" | null;
   auto_test_pending?: boolean;
@@ -195,6 +244,11 @@ export interface Metrics {
   clients_in_area: number;
   telstra_api_calls: number;
   call_minutes_assumed: number;
+  causes: { code: string; title: string; cause: string; count: number; protected: number; contacted: number }[];
+  diagnosed: number;
+  fixed_without_contact: number;
+  steps_skipped: number;
+  minutes_not_wasted: number;
   three_ways: ThreeWays[];
 }
 
@@ -226,6 +280,8 @@ export interface Snapshot {
     radius_m: number;
     ring: [number, number][];
     device_ids: string[];
+    backup_ids?: string[];          // Telstra alarms here that stay connected through a home internet backup
+    other_network_ids?: string[];   // alarms here on another network: a Telstra outage does not touch them
   } | null;
   now: string;
   running: boolean;
@@ -262,12 +318,14 @@ export interface Snapshot {
   config: { public_demo: boolean; live_capable: boolean; operations?: boolean; fleet_file?: string };
   nudge_queue: number;
   nudge_rate: number;
+  reconnect_available?: boolean;
 }
 
 export interface LadderStep {
   id: string;
   label: string;
-  state: "done" | "now" | "next" | "n/a" | "not needed";
+  state: "done" | "now" | "next" | "n/a" | "not needed" | "skipped";
+  why?: string | null;
 }
 
 export interface CaseDetail {
@@ -285,6 +343,7 @@ export interface CaseDetail {
     note: string;
   };
   location_checks: { outage_id: string; verificationResult?: string; matchRate?: number }[];
+  reconnect: ReconnectStatus | null;
   history: EventRow[];
   messages: Message[];
 }

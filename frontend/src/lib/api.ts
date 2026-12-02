@@ -1,4 +1,4 @@
-import type { ApiRow, BatteryAction, CaseDetail, DeviceConditions, Diagnosis, Snapshot } from "./types";
+import type { ApiRow, BatteryAction, CaseDetail, DeviceConditions, Diagnosis, Fault, Snapshot, TriageReport } from "./types";
 
 const KEY = "checkback.operator";
 
@@ -80,4 +80,16 @@ export const api = {
   familyReply: (deviceId: string, reply: "DONE" | "GOT IT") => call(`/api/twin/${deviceId}/family-reply`, { reply }),
   approveFamilyText: (caseId: number) => call(`/api/cases/${caseId}/approve-text`, {}),
   twinAutocomplete: (deviceId: string) => call(`/api/twin/${deviceId}/autocomplete`, {}),
+  triage: (msisdn: string) => call<TriageReport>("/api/v1/triage", { msisdn }),
+  fault: (deviceId: string, fault: Fault) => call<{ ok: boolean }>(`/api/sim/network/${encodeURIComponent(deviceId)}`, { fault }),
+  /** The proposed reconnect API. A refusal is an answer too, so it comes back as data, not an error. */
+  reconnect: async (phoneNumber: string): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const key = operatorKey();
+    const res = await fetch("/api/proposed/reconnect/v0/requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(key ? { "X-CheckBack-Key": key } : {}) },
+      body: JSON.stringify({ device: { phoneNumber }, reason: "operator request" }),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  },
 };

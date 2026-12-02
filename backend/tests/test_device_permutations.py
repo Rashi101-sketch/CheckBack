@@ -72,7 +72,8 @@ def test_all_device_control_combinations_transitions_and_action_orders():
                         raise AssertionError("Automatic device recovery failed to settle")
 
                     def check(device_id, requested, context):
-                        expected = {**requested, "low_battery": requested["low_battery"] and not requested["charging"]}
+                        drained = requested["low_battery"] and not requested["charging"]
+                        expected = {**requested, "low_battery": drained, "power": requested["power"] and not drained}
                         demo = world.sim.battery_runs.get(device_id)
                         current = demo.conditions if demo else HEALTHY
                         assert current == expected, (context, current, expected)
@@ -90,7 +91,7 @@ def test_all_device_control_combinations_transitions_and_action_orders():
                                 assert world.engine.device(device_id)["last_test_seq"] > case["seq_at_open"], context
                             else:
                                 instructions = case["next_action"].lower()
-                                for required, word in ((expected["damaged"], "repair"), (not expected["power"], "power"),
+                                for required, word in ((expected["damaged"], "repair"), (not requested["power"], "power"),
                                                        (expected["low_battery"], "charger"),
                                                        (not expected["radio"] and not expected["wifi"], "radio")):
                                     assert not required or word in instructions, (context, instructions, word)

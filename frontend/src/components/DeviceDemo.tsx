@@ -9,39 +9,45 @@ import { DeviceDiagnosis } from "./DeviceDiagnosis";
 import "./device-demo.css";
 
 const STAGES: Record<BatteryDemo["stage"], { label: string; hint: string }> = {
-  powering_off: { label: "Powered off", hint: "Waiting for the loss signal." },
-  checking: { label: "Checking the network", hint: "Checking local service availability." },
-  off: { label: "Awaiting power", hint: "Connect the charger to start recovery." },
-  charging: { label: "Charging", hint: "Charging the battery in the accelerated demo." },
-  reconnecting: { label: "Reconnecting", hint: "The alarm is registering on the available connection." },
-  ready: { label: "Online · ready to test", hint: "Press SOS on the device to send a test." },
-  testing: { label: "Checking test", hint: "CheckBack is checking the test signal." },
-  awaiting_fresh_test: { label: "Online · old test rejected", hint: "Send a new test to prove the alarm can reach its recipient." },
-  family: { label: "Awaiting receipt", hint: "Confirm the test arrived in the recovery flow." },
-  verified: { label: "Protection verified", hint: "A fresh test reached the alarm’s intended recipient." },
-  unverified: { label: "Verification pending", hint: "Open the recovery case to review the test result." },
-  device_changed: { label: "Change detected", hint: "Waiting for the device signal." },
-  routing: { label: "Choosing recovery", hint: "Checking power and available connections." },
-  attention: { label: "Needs attention", hint: "Restore the device using the controls below." },
-  monitoring: { label: "Connection available", hint: "Change a device condition to try another situation." },
-  sending: { label: "Sending test", hint: "The alarm is preparing a fresh test." },
-  verifying: { label: "Test received", hint: "Checking delivery before completing recovery." },
-  confirming: { label: "Confirming receipt", hint: "Recording the recipient's confirmation." },
-  family_verifying: { label: "Receipt received", hint: "Checking the confirmation before completing recovery." },
+  powering_off: { label: "Shutting down", hint: "The server has not noticed yet." },
+  checking: { label: "Server is checking the area", hint: "Is there an outage where this alarm is?" },
+  off: { label: "Battery at 0%", hint: "Charge it and it switches itself on." },
+  charging: { label: "Charging", hint: "It switches itself on once it has charge." },
+  restarting: { label: "Switching itself on", hint: "Charged. Starting up." },
+  reconnecting: { label: "Reconnecting", hint: "Joining the network it can reach." },
+  ready: { label: "Connected · not proven yet", hint: "Press SOS on the alarm to send a test." },
+  testing: { label: "Test on its way", hint: "The server is checking the test is fresh." },
+  awaiting_fresh_test: { label: "Old test rejected", hint: "A replayed test proves nothing. Send a new one." },
+  family: { label: "Waiting for the family", hint: "The test only counts once they confirm it arrived." },
+  verified: { label: "Proven: the alarm works", hint: "A fresh test reached its recipient." },
+  unverified: { label: "Not proven yet", hint: "Open the recovery case to see why." },
+  device_changed: { label: "Something just happened", hint: "Waiting to see what reaches the server." },
+  routing: { label: "Server is deciding", hint: "Working out what this alarm needs." },
+  attention: { label: "Needs a hand", hint: "The server has said what it needs." },
+  monitoring: { label: "Still connected", hint: "Nothing to recover. Try something else." },
+  sending: { label: "Sending a fresh test", hint: "The alarm is sending a test." },
+  verifying: { label: "Test arrived", hint: "Checking it reached the right recipient." },
+  confirming: { label: "Family confirming", hint: "Recording their confirmation." },
+  family_verifying: { label: "Confirmation received", hint: "Finishing the check." },
 };
 
-const CONTROL_ROWS: { key: keyof DeviceConditions; label: string; Icon: typeof Power; faultWhen?: boolean }[] = [
-  { key: "power", label: "Power", Icon: Power, faultWhen: false },
-  { key: "radio", label: "Mobile radio", Icon: Radio, faultWhen: false },
-  { key: "wifi", label: "Wi-Fi (demo)", Icon: Wifi },
-  { key: "charging", label: "Charger", Icon: BatteryCharging },
-  { key: "low_battery", label: "Low battery", Icon: BatteryLow, faultWhen: true },
-  { key: "damaged", label: "Damage", Icon: Wrench, faultWhen: true },
+/** Each control is something that really happens to an alarm. `verbs[0]` is offered while the value is false. */
+const ACTIONS: { key: keyof DeviceConditions; what: string; Icon: typeof Power; states: [string, string]; verbs: [string, string]; faultWhen?: boolean }[] = [
+  { key: "power", what: "Power", Icon: Power, states: ["Off", "On"], verbs: ["Switch it back on", "Switch it off"], faultWhen: false },
+  { key: "low_battery", what: "Battery", Icon: BatteryLow, states: ["Charged", "0%"], verbs: ["Drain the battery to 0%", "Charge the battery"], faultWhen: true },
+  { key: "radio", what: "Mobile", Icon: Radio, states: ["Turned off", "On"], verbs: ["Turn its mobile back on", "Turn its mobile off"], faultWhen: false },
+  { key: "wifi", what: "Home backup", Icon: Wifi, states: ["None", "Connected"], verbs: ["Connect a home internet backup", "Disconnect the backup"] },
+  { key: "damaged", what: "Hardware", Icon: Wrench, states: ["Working", "Damaged"], verbs: ["Drop it in water", "Replace the alarm"], faultWhen: true },
 ];
 
 const WAITING_STAGES = new Set<BatteryDemo["stage"]>([
-  "powering_off", "device_changed", "checking", "routing", "charging", "reconnecting", "sending", "testing", "verifying", "confirming", "family_verifying",
+  "powering_off", "device_changed", "checking", "routing", "charging", "restarting", "reconnecting", "sending", "testing", "verifying", "confirming", "family_verifying",
 ]);
+
+/** Who is speaking on each line of the flow. */
+const WHO: Record<string, string> = {
+  action: "At the alarm", signal: "Reached the server", insight: "Server worked out", decision: "Server decided", message: "From a person", verified: "Proof",
+};
 
 const EVENT_ICONS: Record<string, typeof Activity> = {
   action: Power, signal: Radio, insight: Activity, decision: Workflow, message: Check, verified: ShieldCheck,
@@ -102,26 +108,37 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
   const recoveryCase = s.cases.find((item) => item.id === demo?.case_id);
   const rejected = stage === "awaiting_fresh_test";
   const areaBlocked = Boolean(s.manual_outage?.active && s.manual_outage.device_ids.includes(device.id));
-  const defaultStatus = stage ? STAGES[stage] : { label: device.connected ? "Checked in" : "Offline",
-    hint: "Change a device condition. Recovery runs automatically once restored." };
+  const defaultStatus = stage ? STAGES[stage] : { label: device.connected ? "Working normally" : "Offline",
+    hint: "Do something to the alarm below, then watch what the server sees and decides." };
   const status = areaBlocked && stage === "attention" && !demo?.route && demo?.conditions?.power && !demo.conditions.damaged && !demo.conditions.low_battery ?
-    { label: "Mobile area outage", hint: "Restore area service from the map or enable Wi-Fi backup. Recovery testing follows automatically." } :
-    demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Restored · checking delivery", hint: "A fresh delivery test starts automatically." } :
-    demo?.auto_receipt_pending ? { label: "Waiting for receipt", hint: "The simulated family contact is confirming delivery." } : defaultStatus;
+    { label: "Offline: area outage", hint: "End the outage from the map, or connect a home internet backup. A fresh test follows by itself." } :
+    demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Back · not proven yet", hint: "The server is asking for a fresh test." } :
+    demo?.auto_receipt_pending ? { label: "Waiting for the family", hint: "The family contact is confirming the test arrived." } : defaultStatus;
   const client = s.clients.find((c) => c.id === device.client_id)!;
+  const hasBackup = device.backup_route === "wifi" || device.backup_route === "ethernet";
   const activeHere = Boolean(demo && !demo.last_event_id);
   const outage = device.carrier === "Telstra" && s.outages.some((o) => o.state_now === "current" && o.postcode === client.postcode);
   const unavailable = s.manual.includes(device.id) ? "This alarm is currently being played by a linked phone." :
     !activeHere && ((!device.connected && !demo?.route) || outage) ? "Choose a checked-in alarm outside the current outage." : null;
   const conditions: DeviceConditions = demo?.conditions ?? {
-    power: !["off", "powering_off", "checking"].includes(stage ?? ""), radio: true, wifi: false,
+    power: !["off", "powering_off", "checking"].includes(stage ?? ""), radio: true, wifi: hasBackup,
     charging: stage === "charging", low_battery: (demo?.battery_percent ?? 90) <= 10, damaged: false,
   };
   const online = demo?.conditions ? Boolean(demo.route) : Boolean(device.connected);
   const connecting = !online && (Boolean(demo?.connecting_route) || stage === "reconnecting");
   const canTest = online && (stage === "ready" || rejected);
-  const connectionLabel = online ? demo?.route === "wifi" ? "Wi-Fi backup" : "Mobile online" :
-    connecting ? demo?.connecting_route === "wifi" ? "Connecting Wi-Fi" : "Connecting mobile" : areaBlocked ? "Area outage" : "Offline";
+  const connectionLabel = online ? demo?.route === "wifi" ? "Home internet backup" : "Mobile" :
+    connecting ? demo?.connecting_route === "wifi" ? "Joining home backup" : "Joining mobile" : areaBlocked ? "Offline: area outage" : "Offline";
+  const flat = demo?.battery_percent === 0 || (conditions.low_battery && !conditions.charging);
+  // Only offer what could really happen next.
+  const blocked = (key: keyof DeviceConditions): string | null =>
+    conditions.damaged && key !== "damaged" ? "It is damaged: nothing else will respond until it is replaced." :
+    key === "power" && flat ? "The battery is at 0%: charge it and the alarm switches itself on." : null;
+  const otherNetwork = Boolean(s.manual_outage?.active && s.manual_outage.other_network_ids?.includes(device.id));
+  const areaNote = otherNetwork ? "There is a Telstra outage here, but this SIM is on another network, so it is not affected." :
+    !areaBlocked ? null : demo?.route === "wifi" ? "Mobile is down in this area. Its home internet backup is carrying the alarm instead." :
+    hasBackup || conditions.wifi ? "Mobile is down in this area. It is switching to its home internet backup." :
+    "Mobile is down in this area, and this alarm has no other way out.";
   const verified = stage === "verified" && Boolean(recoveryCase?.verified_at);
   const awaitingProof = Boolean(demo && stage !== "monitoring" && !verified);
   const light = conditions.damaged ? "damaged" : !conditions.power ? "off" : online ? "online" : connecting ? "searching" : "off";
@@ -130,7 +147,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
     e.id >= demo.first_event_id && (!demo.last_event_id || e.id <= demo.last_event_id)).reverse() : [];
   const networkCall = s.api_log.find((r) => r.id === demo?.network_call_id);
   const progress = stage === "verified" ? 4 : stage && ["ready", "sending", "testing", "verifying", "family", "confirming", "family_verifying", "awaiting_fresh_test"].includes(stage) ? 3 :
-    stage && ["off", "attention", "charging", "reconnecting"].includes(stage) ? 2 : stage && ["checking", "routing"].includes(stage) ? 1 : 0;
+    stage && ["off", "attention", "routing", "charging", "restarting", "reconnecting"].includes(stage) ? 2 : stage && ["checking"].includes(stage) ? 1 : 0;
 
   useEffect(() => {
     const el = dialog.current;
@@ -190,8 +207,9 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
           <section aria-label="Alarm controls" className="demo-device-panel px-5 pb-5 pt-4 text-white">
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-300"><Radio size={13} /> {device.carrier}</span>
-              <span className={cx("inline-flex items-center gap-1 text-xs tabular-nums", conditions.low_battery ? "text-amber-200" : "text-slate-300")}>
-                <BatteryLow size={13} /> {demo?.battery_percent ?? 90}%
+              <span className={cx("inline-flex items-center gap-1 text-xs", flat ? "text-amber-200" : "text-slate-300")}>
+                {conditions.charging ? <BatteryCharging size={13} /> : <BatteryLow size={13} />}
+                {flat ? "Battery 0%" : "Battery charged"}
               </span>
             </div>
             <DeviceModel device={device} light={light} pluggedIn={conditions.charging} damaged={conditions.damaged}
@@ -199,20 +217,27 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
             <div className="border-t border-white/10 pt-3">
               <p aria-live="polite" className={cx("text-sm font-semibold", verified || (!stage && online) ? "text-emerald-200" : "text-amber-200")}>
                 {waiting && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}
-                {stage === "attention" && conditions.damaged ? "Repair required" : status.label}
+                {stage === "attention" && conditions.damaged ? "Damaged: needs replacing" : status.label}
               </p>
+              {areaNote && <p className="mt-1 rounded-md bg-white/10 px-2 py-1.5 text-[11px] leading-snug text-sky-100">{areaNote}</p>}
               <p className="mb-3 mt-1 min-h-8 text-xs leading-relaxed text-slate-300">{shortAction(stage === "attention" ? recoveryCase?.next_action || status.hint : status.hint)}</p>
-              <p className="mb-2 text-[11px] font-medium text-slate-400">Simulated controls</p>
-              <div className="demo-controls" aria-label="Simulated device controls">
-                {CONTROL_ROWS.map(({ key, label, Icon, faultWhen }) => (
-                  <button key={key} type="button" role="switch" aria-label={label} aria-checked={conditions[key]}
-                    disabled={pending || Boolean(unavailable)} onClick={() => void toggleCondition(key)}
-                    title={key === "wifi" ? "Simulated Wi-Fi backup path" : label}
-                    className={cx("demo-control", faultWhen === conditions[key] && "demo-control-fault")}>
-                    <span className="flex items-center gap-1.5"><Icon size={13} />{label}</span>
-                    <span className="demo-switch" aria-hidden="true"><i /></span>
-                  </button>
-                ))}
+              <p className="mb-2 text-[11px] font-medium text-slate-400">Do something to the alarm</p>
+              <div className="demo-controls" aria-label="Things that can happen to the alarm">
+                {ACTIONS.map(({ key, what, Icon, states, verbs, faultWhen }) => {
+                  const on = conditions[key];
+                  const why = blocked(key);
+                  const state = key === "radio" && on && areaBlocked ? "On, but no service here" : states[Number(on)];
+                  return (
+                    <button key={key} type="button" aria-label={`${what}: ${state}. ${verbs[Number(on)]}`} title={why || verbs[Number(on)]}
+                      disabled={pending || Boolean(unavailable) || Boolean(why)} onClick={() => void toggleCondition(key)}
+                      className={cx("demo-control", faultWhen === on && "demo-control-fault")}>
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide opacity-70"><Icon size={11} />{what} · {state}</span>
+                        <span className="mt-0.5 block text-[12px] font-semibold leading-tight">{verbs[Number(on)]}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               {canTest && !demo?.auto_test_pending && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -229,11 +254,11 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
           <section aria-labelledby="device-flow-title" className="flex min-w-0 flex-col px-5 pb-4 pt-4">
             <div className="flex items-center gap-2">
               <Workflow size={18} className="text-brand-dark" />
-              <h3 id="device-flow-title" className="font-semibold">Recovery flow</h3>
+              <h3 id="device-flow-title" className="font-semibold">What the server sees and does</h3>
               <span className="ml-auto rounded-full bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-400">Simulated device</span>
             </div>
             <ol aria-label="Recovery progress" className="mt-3 grid grid-cols-5 gap-1">
-              {["Detect", "Check", "Recover", "Test", "Verified"].map((label, index) => <li key={label} aria-current={index === progress ? "step" : undefined}
+              {["Noticed", "Cause", "Fix", "Fresh test", "Proven"].map((label, index) => <li key={label} aria-current={index === progress ? "step" : undefined}
                 className={cx("border-t-2 pt-1 text-center text-[10px] font-medium", stage && index <= progress ? "border-emerald-500 text-emerald-700 dark:text-emerald-300" : "border-slate-200 text-slate-400 dark:border-white/10")}>{label}</li>)}
             </ol>
             <dl aria-live="polite" className="mt-3 grid grid-cols-2 gap-2">
@@ -245,15 +270,15 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                 </dd>
               </div>
               <div className={cx("rounded-lg border px-3 py-2", verified ? "border-emerald-500/30 bg-protected-soft text-protected-ink" : awaitingProof ? "border-amber-500/40 bg-person-soft text-person-ink" : "border-slate-200 dark:border-white/15")}>
-                <dt className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} /> Alarm delivery</dt>
-                <dd className="mt-1 text-sm font-semibold">{verified ? "Verified" : rejected ? "Old test rejected" : awaitingProof ? "Awaiting proof" : stage === "monitoring" ? "No recovery needed" : "Ready to simulate"}</dd>
+                <dt className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} /> Would an alarm get through?</dt>
+                <dd className="mt-1 text-sm font-semibold">{verified ? "Proven by a fresh test" : rejected ? "Old test rejected" : awaitingProof ? "Not proven yet" : stage === "monitoring" ? "Nothing to recover" : "Working"}</dd>
               </div>
             </dl>
-            <DeviceDiagnosis deviceId={device.id} version={s.version} />
+            {demo && <DeviceDiagnosis deviceId={device.id} version={s.version} ranked />}
             {events.length === 0 ? (
               <div className="my-5 flex min-h-32 flex-1 flex-col justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 dark:border-white/15 dark:bg-white/5">
-                <p className="text-sm font-medium">Choose a device condition to start.</p>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Each signal and recovery action appears here.</p>
+                <p className="text-sm font-medium">Do something to the alarm on the left.</p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Each line here is what reached the server, what it worked out, and what it did about it.</p>
               </div>
             ) : (
               <ol ref={eventList} role="log" aria-live="polite" className="demo-flow my-3 max-h-[380px] min-h-28 flex-1 space-y-3 overflow-auto pr-2">
@@ -272,8 +297,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <SourceChip source={e.source} />
                           {origin && <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-medium", origin.cls)}>{networkCall?.method} · {origin.label}</span>}
-                          {e.source === "Loss of Connectivity" && <span className="text-[10px] text-slate-400">Simulated</span>}
-                          {e.source === "Provider test feed" && <span className="text-[10px] text-slate-400">Simulated</span>}
+                          <span className="text-[10px] font-medium text-slate-400">{WHO[e.kind] ?? ""}</span>
                         </div>
                       </div>
                       <time dateTime={e.ts} className="pt-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{e.ts.slice(11, 19)}</time>

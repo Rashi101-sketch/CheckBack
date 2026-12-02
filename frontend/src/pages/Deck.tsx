@@ -1,6 +1,6 @@
 import {
-  ArrowDown, ArrowLeft, ArrowRight, Building2, Check, ChevronRight, Clock, EyeOff, Github, HeartHandshake, Lock,
-  MapPin, PhoneCall, RadioTower, Search, User, Wifi, WifiOff, X, type LucideIcon,
+  ArrowDown, ArrowLeft, ArrowRight, Ban, BatteryCharging, Building2, Check, ChevronRight, Clock, Cpu, EyeOff, Github,
+  HeartHandshake, Lock, MapPin, PhoneCall, RadioTower, RefreshCw, Search, User, Wifi, WifiOff, X, type LucideIcon,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -15,7 +15,7 @@ import { LogoMark, ThemeToggle } from "../components/Brand";
 import { cx } from "../lib/format";
 
 /**
- * The pitch deck: 10 slides in the Gjallarhorn / SIH order (cover → problem → solution → architecture →
+ * The pitch deck: 11 slides in the Gjallarhorn / SIH order (cover → problem → solution → architecture →
  * APIs → live demo → impact and business → what exists → ask and thank you). Every slide names the
  * judging criterion it answers. Screenshots are real captures of the running app (src/assets/deck).
  * Ctrl+P prints one slide per page (1280×720), which is how docs/submission/pitch.pdf is made.
@@ -113,10 +113,28 @@ const STAGES = [
 
 const LADDER: { t: string; who: string; h: number; tone: Tone }[] = [
   { t: "Wait for it to come back", who: "automatic; most stop here", h: 44, tone: "protected" },
-  { t: "Network nudge", who: "Telstra, paced (proposed API)", h: 56, tone: "checking" },
-  { t: "Command to the device", who: "SMS command", h: 68, tone: "checking" },
-  { t: "Guided restart", who: "family or client, text approved by an operator", h: 82, tone: "person" },
+  { t: "Network nudge", who: "only for a stale session; paced (proposed API)", h: 56, tone: "checking" },
+  { t: "Command to the device", who: "only when it is attached: SMS", h: 68, tone: "checking" },
+  { t: "Guided restart", who: "family or client, the ask fits the cause", h: 82, tone: "person" },
   { t: "Visit or replacement", who: "field technician, named", h: 94, tone: "urgent" },
+];
+
+/* ---------- slide 4: the diagnosis ---------- */
+
+const CAUSES: { shows: string; api: string; verdict: string; icon: LucideIcon; tone: Tone; step: string; who: string; nobody?: boolean }[] = [
+  { shows: "An old data session is still open, and nothing has moved since", api: "Control Center session", verdict: "Stale session", icon: RefreshCw, tone: "checking", step: "Network reconnect, paced", who: "Nobody", nobody: true },
+  { shows: "The SIM is back on the network, but the alarm says nothing", api: "Session + provider feed", verdict: "Alarm not reporting", icon: Cpu, tone: "person", step: "SMS command to the alarm", who: "Nobody", nobody: true },
+  { shows: "The SIM is suspended, deactivated or blocked", api: "IoT Connectivity Service", verdict: "SIM or plan", icon: Ban, tone: "hidden", step: "Fix it with Telstra. A restart can't.", who: "Nobody", nobody: true },
+  { shows: "It detached cleanly, and there is no outage", api: "Loss of Connectivity reason", verdict: "Switched off or flat", icon: BatteryCharging, tone: "urgent", step: "Charge it and switch it on", who: "Family, the right ask" },
+  { shows: "No session, no return, while the neighbours are back", api: "Service record + the fleet", verdict: "Device not returning", icon: WifiOff, tone: "offline", step: "Restart now: two remote steps skipped", who: "A person, sooner" },
+];
+
+const REFUSALS = [
+  { status: 202, ok: true, code: "QUEUED", says: "position 3, sent at 4 a minute" },
+  { status: 409, ok: false, code: "NOT_REGISTERED", says: "nothing to reset: the device must attach by itself" },
+  { status: 409, ok: false, code: "SIM_NOT_ACTIVE", says: "fix the subscription; a reconnect can't" },
+  { status: 409, ok: false, code: "NOT_SILENT", says: "a working alarm is never reset" },
+  { status: 409, ok: false, code: "OUTAGE_IN_PROGRESS", says: "wait for service to return" },
 ];
 
 /* ---------- slide 5: APIs and Ken's chain ---------- */
@@ -126,7 +144,7 @@ const APIS: { icon: LucideIcon; name: string; tells: string; decides: string; pr
   { icon: WifiOff, name: "IoT Loss of Connectivity", tells: "Which alarm SIMs dropped, with a reason code", decides: "A case for every affected alarm, so nobody is missed" },
   { icon: MapPin, name: "Location Verification", tells: "Is this SIM in the outage area? yes / no / partly", decides: "Explained by the outage, or a welfare check now" },
   { icon: Search, name: "Location Retrieval", tells: "Roughly where a silent pendant is: an area, not a point", decides: "Where to look, and whether there's an outage there" },
-  { icon: Wifi, name: "Reconnect nudge", tells: "Re-register a stuck SIM, paced (Control Center 'Cancel Location')", decides: "Fix stuck alarms without a truck roll or a signalling storm", proposed: true },
+  { icon: Wifi, name: "Reconnect nudge", tells: "A guarded, paced Cancel Location. Runs in our app; refuses what it can't fix", decides: "Fix stale SIMs with nobody called, and no signalling storm", proposed: true },
   { icon: Check, name: "Back-online event", tells: "A push when a SIM is back on the network", decides: "Start checking for proof the moment it reconnects", proposed: true },
 ];
 
@@ -342,7 +360,7 @@ const SLIDES: Slide[] = [
         </div>
         <div className="grid flex-1 grid-cols-[1.3fr_1fr] gap-4">
           <div className="card flex flex-col p-5">
-            <div className="flex items-baseline justify-between"><Label>The recovery ladder: cheapest step first</Label><span className="text-[12px] text-slate-400">every step waits for proof</span></div>
+            <div className="flex items-baseline justify-between"><Label>The recovery ladder: the cause picks the step</Label><span className="text-[12px] text-slate-400">steps that can't work are skipped</span></div>
             <div className="mt-3 flex flex-1 items-end gap-2.5">
               {LADDER.map((s, k) => (
                 <div key={s.t} className="flex h-full flex-1 flex-col justify-end">
@@ -369,6 +387,64 @@ const SLIDES: Slide[] = [
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink text-white dark:bg-white dark:text-ink"><Lock size={16} /></span>
               <div className="text-[13px] leading-snug text-slate-600 dark:text-slate-300"><b className="text-ink dark:text-white">People stay in charge.</b> An operator approves every text; the AI Copilot only reads and drafts; when data is missing, CheckBack leans towards contacting people.</div>
             </div>
+          </div>
+        </div>
+      </div>
+    ),
+  },
+  {
+    stage: "The new part · diagnosis before anyone is called",
+    crit: [J.innov, J.apis, J.newapi],
+    title: <>Whose problem is the silence? <em className="text-brand-dark">The network already knows.</em></>,
+    notes: "This is the slide that came from the provider calls. Today every silent alarm gets the same phone call: please switch it off and on. Read one row: a suspended SIM, where a restart can never work, so nobody is called. Then the right side: the reconnect API refuses what it can't fix, and the refusal is itself the diagnosis. Finish on the four numbers, then go to the fault lab and break one live.",
+    body: (
+      <div className="grid h-full grid-cols-[1.62fr_1fr] gap-5">
+        <div className="flex flex-col">
+          <div className="grid grid-cols-[1.25fr_0.9fr_1fr_0.72fr] gap-3 px-3 pb-1.5"><Label>What the network shows</Label><Label>Verdict</Label><Label>The step that can work</Label><Label>Who is called</Label></div>
+          <div className="flex flex-1 flex-col justify-between gap-1.5">
+            {CAUSES.map((c) => (
+              <div key={c.verdict} className="grid flex-1 grid-cols-[1.25fr_0.9fr_1fr_0.72fr] items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-card ring-1 ring-slate-200 dark:bg-white/5 dark:ring-white/10">
+                <div>
+                  <div className="text-[13px] font-medium leading-snug text-ink dark:text-white">{c.shows}</div>
+                  <div className="mt-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">{c.api}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={cx("grid h-8 w-8 shrink-0 place-items-center rounded-lg", TONE[c.tone])}><c.icon size={16} /></span>
+                  <span className="text-[13.5px] font-semibold leading-tight text-ink dark:text-white">{c.verdict}</span>
+                </div>
+                <div className="flex items-start gap-1.5 text-[12.5px] font-medium leading-snug text-ink dark:text-white"><ArrowRight size={13} className="mt-0.5 shrink-0 text-brand-dark" />{c.step}</div>
+                <span className={cx("justify-self-start rounded-full px-2.5 py-1 text-[11.5px] font-bold leading-tight", c.nobody ? TONE.protected : TONE.person)}>{c.who}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">
+            Evidence comes from Telstra's IoT Connectivity Service and Loss of Connectivity APIs, Cisco Control Center session details, and the provider's own test feed. Silence is never read as a medical event: an unexplained one goes to a person, by priority.
+          </div>
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="rounded-2xl bg-ink p-5 text-white">
+            <Label className="text-white/60">What providers told us they do today</Label>
+            <div className="mt-2 font-display text-[27px] leading-[1.12]">Ring the customer. "Please switch it off and on." Whatever the cause.</div>
+          </div>
+          <div className="card flex-1 p-4">
+            <Label>The API we propose runs here, and it says no</Label>
+            <div className="mt-2 space-y-1.5 font-mono text-[11.5px] leading-snug">
+              {REFUSALS.map((r) => (
+                <div key={r.code} className="flex items-start gap-2">
+                  <span className={cx("shrink-0 rounded px-1.5 py-px font-bold", r.ok ? TONE.protected : TONE.urgent)}>{r.status}</span>
+                  <span className="text-slate-700 dark:text-slate-200"><b>{r.code}</b> <span className="font-sans text-slate-500 dark:text-slate-400">{r.says}</span></span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 text-[12px] leading-snug text-slate-600 dark:text-slate-300">A guarded, paced Cancel Location. The operation already exists in Control Center; Verizon, emnify and 1NCE publish it as an API. <b className="text-ink dark:text-white">The refusal is a diagnosis.</b></div>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {[["20", "stuck alarms diagnosed"], ["14", "fixed, nobody called"], ["9", "useless steps never tried"], ["72", "alarm-minutes sooner"]].map(([n, t]) => (
+              <div key={t} className="rounded-xl bg-protected-soft p-2.5 text-center text-protected-ink">
+                <div className="text-[26px] font-semibold leading-none">{n}</div>
+                <div className="mt-1 text-[10.5px] font-semibold leading-tight">{t}</div>
+              </div>
+            ))}
           </div>
         </div>
       </div>

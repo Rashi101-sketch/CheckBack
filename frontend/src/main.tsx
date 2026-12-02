@@ -12,6 +12,7 @@ import Console from "./pages/Console";
 import Deck from "./pages/Deck";
 import Family from "./pages/Family";
 import Pendant from "./pages/Pendant";
+import Lab from "./pages/Lab";
 import Landing from "./pages/Landing";
 import Proof from "./pages/Proof";
 import Report from "./pages/Report";
@@ -30,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/judge" element={<Story />} />
         <Route path="/story" element={<Story />} />
         <Route path="/proof" element={<Proof />} />
+        <Route path="/lab" element={<Lab />} />
         <Route path="/report" element={<Report />} />
         <Route path="/pendant/:deviceId" element={<Pendant />} />
         <Route path="/family/:deviceId" element={<Family />} />

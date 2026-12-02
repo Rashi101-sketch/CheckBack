@@ -68,6 +68,9 @@ def test_operations_mode_runs_the_fleet_on_real_signals(operations):
                                                   "route": "cellular", "recipient": "family"})
         assert result["accepted"]
         w.clock.jump_to(w.clock.now() + timedelta(minutes=40))
+        # The recorded sandbox answer for 3011 is always "current": don't let this tick's poll re-open the
+        # outage the test just ended (while Telstra reports an outage, CheckBack waits instead of texting).
+        w.engine.last_poll = w.clock.now()
         await w.engine.tick()
         snap = w.snapshot()
         cases = {c["device_id"]: c for c in snap["cases"]}

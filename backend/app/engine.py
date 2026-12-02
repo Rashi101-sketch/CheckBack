@@ -4,8 +4,11 @@ Signals   Telstra Loss of Connectivity events, Network Availability outages,
           Location Verification / Retrieval answers, and the provider's own test signals.
 Insight   Is this silence explained by an outage? Is the alarm really working again?
 Decision  Which rung of the recovery ladder comes next, and who goes first (priority).
-Action    Network nudge, device command, guided restart by SMS or call, or a visit,
-          each with an owner, recorded in the case history.
+Diagnosis Whose problem is it: the network, the SIM, a stale connection, the device, or power?
+          (app/triage.py, from Telstra and Cisco evidence, the provider's feed and the rest of the fleet.)
+Action    The cheapest step that can actually work for that cause: a network reconnect, a device
+          command, a guided restart or charge by SMS or call, a SIM fix, or a visit. Steps that cannot
+          work are skipped, and each action has an owner, recorded in the case history.
 
 Rules
 - "Verified" needs a FRESH test sent after restoration (or case opening for an
@@ -24,11 +27,12 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import geo
+from . import geo, triage
 from .catalog import DEVICE_MODELS
 from .config import MELBOURNE, Settings
 from .diagnostics import Diagnostics, stamp
-from .sim import SimClock, Simulator
+from .reconnect import ReconnectAPI
+from .sim import BACKUP, SimClock, Simulator
 from .store import Store, dumps
 from .telstra import TelstraClient
 
@@ -39,6 +43,12 @@ GUIDED_WAIT = timedelta(minutes=30)    # after asking a person to restart it
 NA_POLL = timedelta(minutes=10)        # Network Availability polling, normally
 NA_POLL_ACTIVE = timedelta(minutes=5)  # ...and while an outage is current
 AREA_CHECK_COOLDOWN = timedelta(minutes=2)
+RECHECK = timedelta(minutes=5)         # look again when the diagnosis says "wait"
+# Verdicts clear enough to act on the moment an unexplained silence arrives, without the 15-minute wait.
+DECISIVE = ("SIM_BLOCKED", "SIM_MOVED", "STALE_SESSION", "CONNECTED_NO_TEST", "POWERED_DOWN")
+CHARGE_STEPS = ["Put the alarm on its charger.", "Switch it on and wait for the network light.",
+                "Press the alarm button once for a test."]
+TEST_STEPS = ["Press the alarm button once for a test."]
 
 OPEN = ("offline_explained", "offline_unexplained", "awaiting_test", "reconnected_test_pending", "needs_follow_up")
 
@@ -60,6 +70,7 @@ GROUP_OF = {
 }
 
 RUNG_LABELS = {
+    "sim_admin": "SIM fix with Telstra",
     "wait": "Wait for it to come back",
     "nudge": "Network nudge",
     "device_command": "Command to the device",
@@ -76,6 +87,7 @@ FIXED_BY = {
     "nudge": "network nudge",
     "device_command": "device command",
     "guided_restart": "guided restart",
+    "sim_admin": "SIM fixed with Telstra",
     "visit": "support visit",
 }
 
@@ -113,14 +125,13 @@ def parse_event_time(value: Any, fallback: datetime) -> datetime:
 
 
 def reason_text(code: int | None) -> str:
-    if code in (0, 1):
-        return "detached (switched off or restarting)"
+    """Telstra's documented lossOfConnectReason values, in plain words."""
+    if code in (0, 1, 6):
+        return "detached (it said goodbye: switched off or out of battery)"
     if code in (2, 3, 7):
-        return "lost signal (detection time expired)"
+        return "vanished (nothing heard for the detection time)"
     if code in (4, 5, 8):
         return "purged (gone for a long time)"
-    if code == 6:
-        return "5G deregistered"
     return "reason not given"
 
 
@@ -152,7 +163,7 @@ def source_of(kind: str, text: str, actor: str = "CheckBack") -> str:
         return "Loss of Connectivity"
     if kind == "signal":
         return "Provider test feed"
-    if text.startswith("Network nudge"):
+    if text.startswith(("Network nudge", "Reconnect ")):
         return "Proposed API: reconnect nudge"
     if text.startswith("SMS command"):
         return "SMS to device"
@@ -179,12 +190,11 @@ class Engine:
         self.area_checked: dict[str, datetime] = {}
         self.extra_areas: dict[str, dict] = {}
         self.lv: dict[tuple[str, str], dict] = {}
-        self.nudge_queue: list[int] = []
-        self.nudge_budget = float(settings.nudge_rate_per_min)
-        self.budget_at: datetime | None = None
+        self.reconnect = ReconnectAPI(self)
         self._lock = asyncio.Lock()
         self.diagnostics = Diagnostics(store, clock)
         self._diagnosis_cache: dict[str, tuple[tuple, dict]] = {}
+        self._likely: dict[int, str] = {}  # the likeliest cause already announced for each case
 
     def diagnostic_network(self, dev_id: str) -> dict | None:
         if getattr(self.sim, "in_manual_outage", lambda _: False)(dev_id):
@@ -473,10 +483,17 @@ class Engine:
                 return
             dev, client = self.device(case["device_id"]), self.client_for_device(case["device_id"])
             now = self.clock.now()
+            # No outage explains it, so ask the network about this SIM before anyone is called.
+            verdict, view = await self._diagnose(case, dev)
+            if verdict["code"] in DECISIVE:
+                case = self.set_case(self.case(case_id), status="awaiting_test", recovery_from=iso(now))
+                await self._act(case, dev, verdict, view)
+                return
+            case = self.case(case_id)
             if dev["kind"] != "mobile_pendant":
                 self.set_case(case, status="awaiting_test", rung="wait", rung_started_at=iso(now),
                               recovery_from=iso(now),
-                              next_action="No outage at the home: waiting 15 min, then remote fixes")
+                              next_action="No outage at the home: waiting 15 min, then the fix that fits")
                 return
             # Where is it? Location Retrieval -> suburb -> is there a Telstra outage there?
             resp = await self.telstra.location_retrieve(dev["sandbox_msisdn"])
@@ -516,7 +533,8 @@ class Engine:
             client = self.client_for_device(dev["id"])
             call_id = None
             if getattr(self.sim, "in_manual_outage", lambda _: False)(dev["id"]):
-                self.log("insight", "The alarm is inside the manual hexagon outage. Mobile service is blocked; Wi-Fi backup remains available.",
+                self.log("insight", "This alarm is inside the area outage, so losing mobile is explained. "
+                                    f"A {BACKUP}, where an alarm has one, is not affected.",
                          dev["id"], case_id, source="Outage simulator")
             elif dev["carrier"] == "Telstra":
                 result = await self.telstra.network_status(client["suburb"], client["state"], client["postcode"],
@@ -526,12 +544,12 @@ class Engine:
                 current = len(result.get("current") or [])
                 provenance = self.store.one("SELECT mode FROM api_log WHERE id=?", (call_id,)) or {}
                 self.diagnostics.network(client["postcode"], bool(current), provenance.get("mode", "unknown"))
-                message = (f"{current} active outage records returned for {client['suburb']}."
-                           if current else f"No active outage was reported for {client['suburb']}.")
+                message = (f"Telstra reports an outage in {client['suburb'].title()}: that explains the silence."
+                           if current else f"Telstra reports no outage in {client['suburb'].title()}, so the cause is at the alarm.")
                 self.log("insight", message, dev["id"], case_id, source="Network Availability")
             if not defer_decision:
-                self.set_case(case, next_action="Waiting for power and a fresh alarm test")
-                self.log("decision", "Keep this alarm in the recovery queue until a fresh test reaches its recipient.",
+                self.set_case(case, next_action="It needs its charger. Then a fresh test has to arrive.")
+                self.log("decision", "This alarm stays on the list until a fresh test reaches its recipient.",
                          dev["id"], case_id)
             return call_id
 
@@ -544,68 +562,72 @@ class Engine:
             case = self.open_case(dev_id)
             if not case:
                 case = self._new_case(dev, None, "awaiting_test", False, None, self.clock.now(),
-                                      "Checking the new device signal")
+                                      "Working out what the alarm needs")
+            # What the server learned, and from where. It never sees the buttons, only what reaches it.
             source = "Provider test feed"
             if mobile_lost:
                 if dev["carrier"] == "Telstra":
-                    text = "The mobile connection was lost. A simulated Telstra detach arrived. Checking area service next."
+                    text = "Telstra reports this SIM has dropped off the mobile network. Checking the area for an outage."
                     source = "Loss of Connectivity"
                 else:
-                    text = "The provider detected a missed mobile check-in after the device change."
+                    text = "The alarm missed its check-in. Its SIM is on another network, so Telstra cannot say why."
             elif conditions["damaged"]:
-                text = "The simulated hardware fault is preventing device check-ins."
+                text = "Nothing is arriving from the alarm any more."
             elif battery_percent == 0:
-                text = ("The battery is empty. Charging has started."
-                        if conditions["charging"] else "The battery is empty. Connect the charger to restore power.")
+                text = ("The alarm is flat, but it is now on its charger."
+                        if conditions["charging"] else "The battery is empty and the alarm has shut down. Only its charger can bring it back.")
                 source = "Device simulator"
             elif not conditions["power"]:
-                text = "The device is powered off. It cannot connect or send a check-in."
-            elif changes.get("low_battery"):
-                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
-                text = f"A low-battery warning (5%) arrived. {connection} is {'active' if connected_route else 'offline'}."
-            elif "charging" in changes and conditions["charging"] and conditions["low_battery"]:
-                text = "The charger is connected. Battery recovery has started."
+                text = "The alarm is switched off, so nothing can reach us from it."
             elif "low_battery" in changes:
-                text = "Battery status recovered to 90%. Checking whether a fresh recovery test is needed."
+                text = "The alarm has charge again."
             elif target_route and target_route != connected_route:
-                connection = "simulated Wi-Fi backup" if target_route == "wifi" else "mobile network"
-                text = f"The device is starting a connection to the {connection}. Waiting for registration."
+                text = f"The alarm is joining the {BACKUP if target_route == 'wifi' else 'mobile network'}."
                 source = "Device simulator"
             elif network_blocked and not target_route:
-                text = "Mobile service is blocked by the simulated area outage. Wi-Fi backup is disabled."
+                text = f"The area outage has cut its mobile service, and it has no {BACKUP} to fall back on."
                 source = "Outage simulator"
             elif not target_route:
-                text = "Both connection modules are disabled. No alarm path is available."
+                text = f"Its mobile is off and it has no {BACKUP}, so an alarm press would go nowhere."
             else:
-                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
-                text = f"{connection} remains active after the device update."
+                text = f"The alarm is still connected over its {BACKUP if connected_route == 'wifi' else 'mobile connection'}."
             self.log("signal", text, dev_id, case["id"], source=source)
             return case["id"]
 
     async def plan_demo_recovery(self, case_id: int, conditions: dict[str, bool], *,
                                  connected_route: str | None, target_route: str | None,
-                                 network_blocked: bool = False) -> None:
+                                 network_blocked: bool = False, auto_power_on: bool = False) -> None:
         async with self._lock:
             case = self.case(case_id)
+            # First say what most likely happened, so the next step is not a guess.
+            ranking = self.diagnosis(case["device_id"]).get("ranking") or {}
+            top = ranking.get("top")
+            if top and self._likely.get(case_id) != top["code"]:
+                self._likely[case_id] = top["code"]
+                self.log("insight", f"Most likely cause: {top['title'][0].lower()}{top['title'][1:]}. {top['why']}",
+                         case["device_id"], case_id)
+            # What the alarm needs, in the order a person would do it: fix it, charge it, switch it on, connect it.
             steps = []
             if conditions["damaged"]:
-                steps.append("Repair the simulated hardware.")
-            if not conditions["power"]:
-                steps.append("Turn Power on.")
+                steps.append("It is damaged: repair or replace it.")
             if conditions["low_battery"]:
-                steps.append("Battery charging to 90%." if conditions["charging"] else "Connect the charger.")
+                steps.append("Nothing to do but wait while it charges." if conditions["charging"] else "It needs charging: put it on its charger.")
+                if auto_power_on:
+                    steps.append("It switches itself on once charged.")
+            if not conditions["power"] and not auto_power_on:
+                steps.append("Then switch the power back on." if conditions["low_battery"] else "Switch the power back on.")
+            elif not conditions["power"] and not conditions["low_battery"]:
+                steps.append("It is switching itself back on.")
             if network_blocked and not conditions["wifi"]:
-                steps.append("Restore the simulated area outage or enable Wi-Fi backup.")
+                steps.append(f"Waiting for the area outage to end: it has no {BACKUP}.")
             elif not conditions["radio"] and not conditions["wifi"]:
-                steps.append("Enable Mobile radio or simulated Wi-Fi backup.")
+                steps.append(f"Turn its mobile radio back on, or connect a {BACKUP}.")
             if steps:
-                action = " ".join(steps) + " Recovery testing starts automatically once the device is ready."
+                action = " ".join(steps) + " A fresh test follows by itself."
             elif target_route != connected_route:
-                connection = "simulated Wi-Fi backup" if target_route == "wifi" else "mobile network"
-                action = f"Register on the {connection}. An automatic delivery test follows check-in."
+                action = f"Joining the {BACKUP if target_route == 'wifi' else 'mobile network'}. A fresh test follows by itself."
             else:
-                connection = "Wi-Fi backup" if connected_route == "wifi" else "Mobile connection"
-                action = f"{connection} is active. Automatically test fresh alarm delivery next."
+                action = f"Connected over its {BACKUP if connected_route == 'wifi' else 'mobile connection'}. A fresh test is next."
             if conditions["damaged"]:
                 self._escalate(case, action, "Field support - R. Patel", action)
                 return
@@ -620,7 +642,7 @@ class Engine:
             case = self.case(case_id)
             dev = self.device(case["device_id"])
             if case["status"] in OPEN and dev["last_test_seq"] == seq and seq > case["seq_at_open"]:
-                fixed_by = "backup route (simulated Wi-Fi)" if route == "wifi" else "simulated device recovery"
+                fixed_by = "backup route (home Wi-Fi or Ethernet)" if route == "wifi" else "back on mobile, fresh test passed"
                 self._verify(case, fixed_by)
 
     async def on_device_signal(self, payload: dict, *, battery_demo: bool = False) -> dict:
@@ -674,17 +696,17 @@ class Engine:
         if not case and kind != "test":
             return {"accepted": True}
         if battery_demo and kind == "check_in":
-            next_action = ("Connected. A fresh delivery test starts automatically."
+            next_action = ("Connected. A fresh test follows by itself."
                            if payload.get("auto_recovery_test") else "Back online: waiting for a fresh test")
             if payload.get("demo_low_battery"):
-                next_action = "Connected with a low battery. Connect the charger to continue automatic recovery."
+                next_action = "Connected, but the battery is nearly empty. Put it on its charger."
             self.set_case(case, status="reconnected_test_pending", reconnected_at=iso(ts),
                           next_action=next_action)
-            connection = "simulated Wi-Fi backup" if route == "wifi" else "cellular"
-            outcome = ("Automatic delivery testing starts next." if payload.get("auto_recovery_test")
-                       else "A fresh test is still pending.")
+            connection = f"its {BACKUP}" if route == "wifi" else "the mobile network"
+            outcome = ("It is reachable again, which is not yet proof it works." if payload.get("auto_recovery_test")
+                       else "A fresh test is still needed.")
             if payload.get("demo_low_battery"):
-                outcome = "Battery is low. Connect the charger to continue recovery."
+                outcome = "Its battery is nearly empty: it needs its charger."
             self.log("signal", f"The alarm checked in over {connection}. {outcome}",
                      dev["id"], case["id"])
             return {"accepted": True}
@@ -720,10 +742,10 @@ class Engine:
         if not case:
             return {"accepted": True}
         if battery_demo:
-            delivery = ("was sent to the family contact. Waiting for their receipt."
+            delivery = ("went to the family contact. It counts once they confirm it arrived."
                         if client["monitoring"] == "family" else "reached the monitoring centre.")
             if payload.get("demo_low_battery"):
-                delivery = "was received. Battery recovery is still required."
+                delivery = "arrived, but the battery is nearly empty, so it is not safe yet."
             self.log("signal", f"Fresh alarm test #{seq} {delivery}", dev["id"], case["id"],
                      source="Provider test feed")
             if payload.get("demo_low_battery"):
@@ -763,6 +785,7 @@ class Engine:
             outage = self.store.one("SELECT end_ts FROM outages WHERE id = ?", (case["outage_id"],))
             end = from_iso(outage["end_ts"]) if outage else None
             recovery_from = iso(min(end, now)) if end else None
+        self.reconnect.cancel(case["device_id"])
         self.set_case(case, actor=actor, status="verified", verified_at=iso(now), fixed_by=fixed_by,
                       rung=None, owner=None, next_action="", family_test_pending=0,
                       recovery_from=recovery_from)
@@ -776,7 +799,7 @@ class Engine:
             interval = NA_POLL_ACTIVE if self.current_outages() else NA_POLL
             if self.last_poll is None or now - self.last_poll >= interval:
                 await self.poll_network()
-            self._process_nudges(now)
+            await self._process_nudges(now)
             await self._advance_cases(now)
 
     async def _advance_cases(self, now: datetime) -> None:
@@ -791,53 +814,134 @@ class Engine:
                 continue  # queued for a paced nudge
             elapsed = now - started
             dev = self.device(case["device_id"])
-            model = DEVICE_MODELS[dev["model"]]
-            if rung == "wait" and elapsed >= GRACE:
-                if not dev["connected"]:
-                    self._queue_nudge(case)
-                elif model["remote_command"]:
-                    self._enter_command(case, dev)
-                else:
-                    self._enter_guided(case, dev)
-            elif rung == "nudge" and elapsed >= NUDGE_WAIT:
-                if model["remote_command"]:
-                    self._enter_command(case, dev)
-                else:
-                    self._enter_guided(case, dev)
-            elif rung == "device_command" and elapsed >= COMMAND_WAIT:
-                self._enter_guided(case, dev)
+            # After each wait, look at the evidence again: the cause decides the next step, not a fixed order.
+            if ((rung == "wait" and elapsed >= GRACE) or (rung == "nudge" and elapsed >= NUDGE_WAIT)
+                    or (rung == "device_command" and elapsed >= COMMAND_WAIT)):
+                await self._triage(case, dev)
             elif rung == "guided_restart" and elapsed >= GUIDED_WAIT:
-                self._escalate(case, "No fresh test 30 minutes after the guided restart",
+                await self._diagnose(case, dev, restart_confirmed=True)
+                self._escalate(self.case(case["id"]), "No fresh test 30 minutes after the guided restart",
                                "Field support (unassigned)", "Book a technician visit or replacement")
 
-    def _queue_nudge(self, case: dict) -> None:
-        self.set_case(case, rung="nudge", rung_started_at=None,
-                      next_action="Network nudge queued (paced to protect Telstra's network)")
-        self.nudge_queue.append(case["id"])
+    # ---------------------------------------------------------- diagnosis
+    async def network_view(self, dev: dict) -> dict:
+        """What the network knows about one SIM: its service record, then (if the SIM is fine) its session."""
+        if dev.get("carrier") != "Telstra":
+            return {"sim": None, "session": None}
+        sim = await self.telstra.service_record(dev)
+        session = None
+        if not sim or (sim.get("serviceStatus", "AC") == "AC" and not sim.get("isBlocked")):
+            session = await self.telstra.session_info(dev)
+        return {"sim": sim, "session": session}
 
-    def _process_nudges(self, now: datetime) -> None:
-        rate = max(1, self.s.nudge_rate_per_min)
-        if self.budget_at is not None:
-            minutes = (now - self.budget_at).total_seconds() / 60
-            self.nudge_budget = min(float(rate), self.nudge_budget + minutes * rate)
-        self.budget_at = now
-        while self.nudge_queue and self.nudge_budget >= 1:
-            case = self.case(self.nudge_queue.pop(0))
-            if not case or case["status"] not in OPEN or case["rung"] != "nudge":
+    def _evidence(self, case: dict, dev: dict, client: dict, view: dict, restart_confirmed: bool) -> triage.Evidence:
+        now = self.clock.now()
+        opened = from_iso(case["opened_at"]) or now
+        reference, state = opened, "none"
+        outage = self.store.one("SELECT * FROM outages WHERE id = ?", (case["outage_id"],)) if case["outage_id"] else None
+        if outage and outage["state_now"] == "current":
+            state = "current"
+        elif outage:
+            state, reference = "restored", max(opened, from_iso(outage["end_ts"]) or opened)
+        if state != "current" and (getattr(self.sim, "in_manual_outage", lambda _: False)(dev["id"]) or any(
+                self.device_inside(dev, client, o)[0] for o in self.current_outages())):
+            state = "current"
+        peers = self.store.q("SELECT c.status, c.reconnected_at, d.connected FROM cases c JOIN devices d "
+                             "ON d.id = c.device_id WHERE c.outage_id = ? AND c.id <> ?",
+                             (case["outage_id"], case["id"])) if case["outage_id"] else []
+        health = self.store.one("SELECT snapshot FROM health_losses WHERE device_id = ?", (dev["id"],))
+        row = json.loads(health["snapshot"]) if health and health["snapshot"] else None
+        row = row or self.store.one("SELECT fields FROM device_health WHERE device_id = ?", (dev["id"],)) or {}
+        fields = {k: v.get("value") for k, v in json.loads(row.get("fields") or "{}").items()}
+        return triage.Evidence(
+            now=now, reference=reference, on_telstra=dev.get("carrier") == "Telstra", outage=state,
+            loss_reason=case["reason_code"], sim=view.get("sim"), session=view.get("session"),
+            feed_connected=bool(dev.get("connected")) or bool(case["reconnected_at"]),
+            peers_total=len(peers),
+            peers_back=sum(1 for r in peers if r["status"] in ("verified", "closed") or r["reconnected_at"] or r["connected"]),
+            battery=fields.get("battery"), mains=fields.get("mains"), shutdown=fields.get("shutdown"),
+            known_imei=dev.get("imei"), can_reset=self.reconnect.available,
+            can_command=bool(DEVICE_MODELS.get(dev["model"], {}).get("remote_command")),
+            tried=tuple(json.loads(case["tried"] or "[]")), restart_confirmed=restart_confirmed)
+
+    async def _diagnose(self, case: dict, dev: dict, restart_confirmed: bool = False) -> tuple[dict, dict]:
+        """Gather the evidence, reach a verdict, and keep it on the case (with a line in its history)."""
+        client = self.client_for_device(dev["id"])
+        view = await self.network_view(dev)
+        verdict = triage.diagnose(self._evidence(self.case(case["id"]) or case, dev, client, view, restart_confirmed))
+        before = json.loads(case["diagnosis"]) if case.get("diagnosis") else {}
+        self.store.update("cases", "id", case["id"], {"diagnosis": dumps({**verdict, "at": iso(self.clock.now())})})
+        if before.get("code") != verdict["code"]:
+            self.log("insight", f"Diagnosis for {client.get('name', '?')}: {verdict['title']}. "
+                                f"{verdict['evidence'][0]['text']}", dev["id"], case["id"], source=verdict["source"])
+        return verdict, view
+
+    async def triage_report(self, dev: dict) -> dict:
+        """Read-only: what the network shows for this alarm and, if it is silent, the verdict. Changes nothing."""
+        client = self.client_for_device(dev["id"])
+        case = self.open_case(dev["id"])
+        view = await self.network_view(dev)
+        report = {"device_id": dev["id"], "msisdn": mask(dev["msisdn"]), "as_of": iso(self.clock.now()),
+                  "silent": bool(case), "case_id": case["id"] if case else None, "network": view, "verdict": None}
+        if case:
+            report["verdict"] = triage.diagnose(self._evidence(case, dev, client, view, False))
+        return report
+
+    async def _triage(self, case: dict, dev: dict) -> None:
+        verdict, view = await self._diagnose(case, dev)
+        await self._act(self.case(case["id"]) or case, dev, verdict, view)
+
+    def _tried(self, case: dict, rung: str) -> None:
+        tried = json.loads((self.case(case["id"]) or case)["tried"] or "[]")
+        if rung not in tried:
+            self.store.update("cases", "id", case["id"], {"tried": dumps([*tried, rung])})
+
+    async def _act(self, case: dict, dev: dict, verdict: dict, view: dict) -> None:
+        now = self.clock.now()
+        client = self.client_for_device(dev["id"])
+        action = verdict["action"]
+        if action == "wait":
+            self.set_case(case, rung="wait", rung_started_at=iso(now - GRACE + RECHECK),
+                          next_action=f"{verdict['title']}: looking again in 5 min")
+        elif action == "nudge":
+            self._tried(case, "nudge")
+            status, answer = await self.reconnect.request(dev["msisdn"], verdict["code"], view)
+            if status == 202:
+                self.set_case(case, rung="nudge", rung_started_at=None,
+                              next_action="Network nudge queued (paced to protect Telstra's network)")
+            else:  # the refusal is evidence too: diagnose again without that step
+                self.log("insight", f"Reconnect refused for {client['name']}'s SIM ({answer['code']}): "
+                                    f"{answer['message']}", dev["id"], case["id"])
+                await self._triage(self.case(case["id"]) or case, dev)
+        elif action == "device_command":
+            self._enter_command(case, dev)
+        elif action == "sim_admin":
+            self.set_case(case, status="needs_follow_up", rung="sim_admin", rung_started_at=iso(now), explained=1,
+                          owner="SIM administrator", people_needed=1,
+                          next_action="Reactivate the SIM or its plan with Telstra. Don't call the client: "
+                                      "a restart cannot fix this.")
+            self.log("decision", f"{client['name']}: {verdict['title']}. This is fixed on the Telstra "
+                                 f"side, so the client is not contacted.", dev["id"], case["id"])
+        elif action == "visit":
+            self._escalate(case, verdict["title"], "Field support (unassigned)",
+                           "Book a technician visit or replacement")
+        else:
+            self._enter_guided(case, dev, verdict)
+
+    async def _process_nudges(self, now: datetime) -> None:
+        for req in await self.reconnect.pump(now):
+            case = self.open_case(req["device_id"])
+            if not case or case["rung"] != "nudge":
                 continue
-            self.nudge_budget -= 1
-            dev = self.device(case["device_id"])
-            self.telstra.log_proposed(
-                "Reconnect nudge", f"/proposed/devices/{mask(dev['msisdn'])}/reconnect",
-                "Force SIM to re-register (Cisco Control Center 'Cancel Location' exposed as an API)")
-            self.sim.network_nudge(dev["id"])
             self.set_case(case, rung_started_at=iso(now),
                           next_action="Nudge sent: waiting up to 8 min for the SIM to re-register")
-            client = self.client_for_device(dev["id"])
+            client = self.client_for_device(req["device_id"])
             self.log("action", f"Network nudge sent for {client['name']}'s alarm "
-                               f"({len(self.nudge_queue)} still queued at {rate}/min).", dev["id"], case["id"])
+                               f"({len(self.reconnect.queue)} still queued at {self.reconnect.rate}/min).",
+                     req["device_id"], case["id"])
 
     def _enter_command(self, case: dict, dev: dict) -> None:
+        self._tried(case, "device_command")
         now = self.clock.now()
         client = self.client_for_device(dev["id"])
         model = DEVICE_MODELS[dev["model"]]
@@ -851,17 +955,27 @@ class Engine:
         self.log("action", f"SMS command sent to {client['name']}'s device ({model['remote_command']}).",
                  dev["id"], case["id"])
 
-    def _enter_guided(self, case: dict, dev: dict) -> None:
+    def _enter_guided(self, case: dict, dev: dict, verdict: dict | None = None) -> None:
+        self._tried(case, "guided_restart")
         now = self.clock.now()
         client = self.client_for_device(dev["id"])
         model = DEVICE_MODELS[dev["model"]]
         connected = bool(dev.get("connected"))
+        code = (verdict or {}).get("code")
+        # What the person is asked to do follows the cause: charge it, press for a test, or restart it.
+        ask, steps_for = "Please help restart it:", model["restart_steps"]
+        if code == "POWERED_DOWN":
+            ask, steps_for = "It looks switched off or out of battery. Please:", CHARGE_STEPS
+        elif code == "CONNECTED_NO_TEST":
+            ask, steps_for = "It is connected, so one test press is all it needs:", TEST_STEPS
+        opened = from_iso(case["opened_at"]) or now
+        since = ("hasn't confirmed it's working after today's Telstra outage." if case["outage_id"]
+                 else f"hasn't checked in since {opened:%H:%M}.")
         if client["monitoring"] == "family":
             contact = client["contact_name"] or "family contact"
             first = contact.split(" ")[0]
-            steps = " ".join(f"{i}) {s}" for i, s in enumerate(model["restart_steps"], 1))
-            body = (f"Hi {first}, {client['name']}'s alarm hasn't confirmed it's working after today's Telstra "
-                    f"outage. Please help restart it: {steps} Reply DONE when finished.")
+            steps = " ".join(f"{i}) {s}" for i, s in enumerate(steps_for, 1))
+            body = f"Hi {first}, {client['name']}'s alarm {since} {ask} {steps} Reply DONE when finished."
             if dev["id"] in self.sim.manual or dev["id"] in self.sim.family_manual:
                 # A real person is in the loop (phones in the live demo): the operator approves the text first.
                 self.store.insert("messages", {
@@ -886,10 +1000,14 @@ class Engine:
             self.sim.on_guidance(case, "family_sms")
         else:
             who = client["name"] + (f" or {client['contact_name']}" if client["contact_name"] else "")
-            what = "ask for a test press (it is connected)" if connected else "guide a restart"
+            what = ("ask them to put it on its charger and switch it on" if code == "POWERED_DOWN"
+                    else "ask for a test press (it is connected)" if connected or code == "CONNECTED_NO_TEST"
+                    else "guide a restart")
             self.set_case(case, rung="guided_restart", rung_started_at=iso(now), owner="Operator queue",
                           people_needed=1, next_action=f"Call {who} and {what}: approved steps shown")
-            self.log("action", f"Call task created: guided restart for {client['name']}.", dev["id"], case["id"])
+            task = ("ask for it to be charged and switched on" if code == "POWERED_DOWN"
+                    else "ask for one test press" if code == "CONNECTED_NO_TEST" else "guided restart")
+            self.log("action", f"Call task created: {task} for {client['name']}.", dev["id"], case["id"])
             self.sim.on_guidance(case, "staff_call")
 
     def _escalate(self, case: dict, why: str, owner: str, next_action: str, actor: str = "CheckBack") -> None:
@@ -944,6 +1062,8 @@ class Engine:
                 self.sim.physical_restart(case["device_id"])
                 self.set_case(case, actor=actor, next_action="Restarted: waiting for a fresh test")
             elif action == "test_failed":
+                await self._diagnose(case, self.device(case["device_id"]), restart_confirmed=True)
+                case = self.case(case_id) or case
                 self._escalate(case, "the test did not arrive after the restart",
                                owner or "Field support (unassigned)", "Book a technician visit or replacement",
                                actor)
@@ -955,7 +1075,7 @@ class Engine:
                     fixed_by = "backup route (Ethernet)"
                     self.store.update("devices", "id", case["device_id"], {"backup_status": "verified"})
                 elif case.get("family_test_route") == "wifi":
-                    fixed_by = "backup route (simulated Wi-Fi)"
+                    fixed_by = "backup route (home Wi-Fi or Ethernet)"
                 self._verify(case, fixed_by + ", confirmed by family", actor)
             elif action == "assign":
                 self.set_case(case, actor=actor, owner=owner or case["owner"],
@@ -1039,7 +1159,23 @@ class Engine:
             v, r = from_iso(c["verified_at"]), from_iso(c["recovery_from"])
             if v and r:
                 minutes.append(max(0.0, (v - r).total_seconds() / 60))
-        api_calls = self.store.one("SELECT COUNT(*) AS n FROM api_log WHERE mode NOT LIKE 'proposed%'")
+        api_calls = self.store.one("SELECT COUNT(*) AS n FROM api_log WHERE mode NOT LIKE 'proposed%' "
+                                   "AND mode NOT LIKE 'simulated%'")
+        causes: dict[str, dict] = {}
+        skipped_steps = skipped_minutes = 0
+        for c in cases:
+            d = json.loads(c["diagnosis"]) if c["diagnosis"] else None
+            if not d:
+                continue
+            row = causes.setdefault(d["code"], {"code": d["code"], "title": d["title"], "cause": d["cause_label"],
+                                                "count": 0, "protected": 0, "contacted": 0})
+            row["count"] += 1
+            row["protected"] += c["status"] in ("verified", "closed")
+            row["contacted"] += bool(c["people_needed"])
+            saved = [s["minutes"] for s in d.get("skipped") or [] if s.get("minutes")]
+            skipped_steps += len(saved)
+            skipped_minutes += sum(saved)
+        diagnosed = sum(r["count"] for r in causes.values())
         in_area = self.store.q("SELECT d.carrier FROM devices d JOIN clients c ON c.id = d.client_id "
                                "WHERE c.postcode = ?", (outage["postcode"],))
         not_visible = sum(1 for d in in_area if d["carrier"] != "Telstra")
@@ -1055,6 +1191,11 @@ class Engine:
             "not_visible": not_visible, "clients_in_area": area_clients,
             "telstra_api_calls": api_calls["n"] if api_calls else 0,
             "call_minutes_assumed": call_minutes,
+            # What the diagnosis found among the alarms that did not come back by themselves.
+            "causes": sorted(causes.values(), key=lambda r: -r["count"]),
+            "diagnosed": diagnosed, "fixed_without_contact": remote,
+            "steps_skipped": skipped_steps,
+            "minutes_not_wasted": skipped_minutes,
             "three_ways": [
                 {"label": "Today", "signals": "The daily test", "result": "Unknown for up to a day",
                  "detail": "Nobody knows which alarms are broken until each one misses its next daily test.",
@@ -1064,9 +1205,9 @@ class Engine:
                  "detail": f"Call every client in {outage['suburb'].title()} {outage['postcode']} to ask if their "
                            f"alarm works: about {round(area_clients * call_minutes / 60, 1)} staff-hours.",
                  "calls": area_clients},
-                {"label": "CheckBack", "signals": "All four Telstra APIs + fresh tests + remote fixes",
+                {"label": "CheckBack", "signals": "Telstra's APIs + a diagnosis for every stuck alarm + fresh tests",
                  "result": (f"{protected} of {total} protected" if total else "Waiting"),
-                 "detail": f"{auto} proved themselves, {remote} fixed remotely, {guided} fixed by a guided "
+                 "detail": f"{auto} proved themselves, {remote} fixed with nobody called, {guided} fixed by a guided "
                            f"restart. {follow} still open, each with a named owner. {not_visible} on other "
                            f"networks wait for their daily test.",
                  "calls": people},
@@ -1115,6 +1256,9 @@ class Engine:
         case["priority_why"] = json.loads(case["priority_why"]) if case["priority_why"] else []
         case["search_area"] = json.loads(case["search_area"]) if case["search_area"] else None
         case["reason_text"] = reason_text(case["reason_code"]) if case["reason_code"] is not None else None
+        case["diagnosis"] = json.loads(case["diagnosis"]) if case["diagnosis"] else None
+        case["tried"] = json.loads(case["tried"] or "[]")
+        skipped = {s["rung"]: s["why"] for s in (case["diagnosis"] or {}).get("skipped", [])}
         model = DEVICE_MODELS.get(dev.get("model", ""), {})
         checks = [{"outage_id": k[0], **v} for k, v in self.lv.items() if k[1] == dev["id"]]
         history = self.store.q("SELECT * FROM events WHERE device_id = ? OR case_id = ? ORDER BY id",
@@ -1144,15 +1288,18 @@ class Engine:
                 state = "now"
             elif rung in used:
                 state = "done"
+            elif rung in skipped:
+                state = "skipped"  # the diagnosis showed this step could not work, so no time was spent on it
             else:
                 state = "next" if is_open else "not needed"
-            ladder.append({"id": rung, "label": RUNG_LABELS[rung], "state": state})
+            ladder.append({"id": rung, "label": RUNG_LABELS[rung], "state": state, "why": skipped.get(rung)})
         return {
             "case": case, "device": dev, "client": client, "ladder": ladder,
             "model": {"name": dev.get("model"), "maker": model.get("maker"), "kind": model.get("kind"),
                       "remote_command": model.get("remote_command"), "restart_steps": model.get("restart_steps"),
                       "escalation": model.get("escalation"), "note": model.get("note")},
             "location_checks": checks,
+            "reconnect": self.reconnect.for_device(dev["id"]),
             "history": history,
             "messages": self.store.q("SELECT * FROM messages WHERE device_id = ? ORDER BY id", (dev["id"],)),
         }
@@ -1166,6 +1313,8 @@ class Engine:
             c["priority_why"] = json.loads(c["priority_why"]) if c["priority_why"] else []
             c["search_area"] = json.loads(c["search_area"]) if c["search_area"] else None
             c["reason_text"] = reason_text(c["reason_code"]) if c["reason_code"] is not None else None
+            c["diagnosis"] = json.loads(c["diagnosis"]) if c["diagnosis"] else None
+            c["tried"] = json.loads(c["tried"] or "[]")
         outages = self.store.q("SELECT * FROM outages ORDER BY start_ts DESC")
         for o in outages:
             exact = self.rings(o)
@@ -1198,5 +1347,6 @@ class Engine:
             "pipeline": self.pipeline(),
             "not_visible": self.not_visible(),
             "models": DEVICE_MODELS,
-            "nudge_queue": len(self.nudge_queue), "nudge_rate": self.s.nudge_rate_per_min,
+            "nudge_queue": len(self.reconnect.queue), "nudge_rate": self.s.nudge_rate_per_min,
+            "reconnect_available": self.reconnect.available,
         }

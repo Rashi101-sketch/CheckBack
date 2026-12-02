@@ -68,6 +68,13 @@ export function OutageSimulator({ s, onPlacing }: { s: Snapshot; onPlacing: (on:
     return device.carrier === "Telstra" && client && inside(client.lat, client.lon, ring);
   });
   const affected = active && outage ? outage.device_ids.length : preview.length;
+  const backedUp = (device: { backup_route: string }) => device.backup_route === "wifi" || device.backup_route === "ethernet";
+  // Why not every alarm in the area goes offline: some have a second link at home, some are on another network.
+  const onBackup = active && outage ? outage.backup_ids?.length ?? 0 : preview.filter(backedUp).length;
+  const elsewhere = active && outage ? outage.other_network_ids?.length ?? 0 : s.devices.filter((device) => {
+    const client = s.clients.find((c) => c.id === device.client_id);
+    return device.carrier !== "Telstra" && client && inside(client.lat, client.lon, ring);
+  }).length;
   const recovering = outage?.device_ids.filter((id) => s.battery_demos?.[id]?.stage !== "verified").length ?? 0;
 
   async function toggle() {
@@ -84,15 +91,20 @@ export function OutageSimulator({ s, onPlacing }: { s: Snapshot; onPlacing: (on:
       color: active ? "#dc2626" : "#d97706", fillColor: active ? "#ef4444" : "#f59e0b",
       fillOpacity: active ? 0.18 : 0.07, weight: 2, dashArray: active ? undefined : "6 5",
     }} />}
-    {active && outage && <OutageLabel ring={outage.ring} count={affected} />}
+    {active && outage && <OutageLabel ring={outage.ring} offline={affected - onBackup} backup={onBackup} elsewhere={elsewhere} />}
     <div ref={panel} className="absolute left-2 top-12 z-[500] max-w-[calc(100%-4rem)] rounded-lg bg-white shadow-md ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-white/10">
       <button type="button" aria-expanded={open} aria-controls="outage-controls" onClick={() => { setOpen(!open); setPlacing(false); }}
         className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold ${active ? "text-red-700 dark:text-red-300" : "text-slate-700 dark:text-slate-200"}`}>
-        <Hexagon size={15} /><span>{active ? `Outage active · ${affected} alarms` : "Outage simulator"}</span>
+        <Hexagon size={15} /><span>{active ? `Outage active · ${affected - onBackup} offline` : "Outage simulator"}</span>
         {open ? <X size={13} /> : active ? <span className="h-2 w-2 rounded-full bg-red-500" /> : null}
       </button>
       {open && <div id="outage-controls" className="w-64 max-w-full space-y-3 border-t border-slate-200 p-3 text-xs dark:border-white/10">
-        <p className="text-slate-600 dark:text-slate-300">Simulated mobile outage. Only Telstra alarms inside the hexagon are affected. Wi-Fi stays available.</p>
+        <p className="text-slate-600 dark:text-slate-300">A Telstra mobile outage inside the hexagon. Not every alarm there goes offline:</p>
+        <ul className="space-y-1 text-slate-700 dark:text-slate-200">
+          <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-slate-500" /><b className="tabular-nums">{affected - onBackup}</b> have only their SIM, so they {active ? "are" : "will be"} offline</li>
+          <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" /><b className="tabular-nums">{onBackup}</b> have a home internet backup and stay connected</li>
+          <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-violet-500" /><b className="tabular-nums">{elsewhere}</b> use another network and are not affected</li>
+        </ul>
         {!active && <>
           <button type="button" disabled={pending} aria-pressed={placing} onClick={() => setPlacing(!placing)}
             className={`flex w-full items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 font-medium ${placing ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-300 dark:border-white/20"}`}>
@@ -105,16 +117,13 @@ export function OutageSimulator({ s, onPlacing }: { s: Snapshot; onPlacing: (on:
             </select>
           </label>
         </>}
-        <p role="status" aria-live="polite" className="font-medium text-slate-700 dark:text-slate-200">
-          {active ? `${affected} alarms in outage area` : `${affected} Telstra alarms in selected area`}
-        </p>
         <button type="button" disabled={pending || (!active && (placing || affected === 0))} onClick={toggle}
           className={`flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 font-semibold text-white disabled:opacity-50 ${active ? "bg-emerald-700 hover:bg-emerald-800" : "bg-red-700 hover:bg-red-800"}`}>
           {active ? <RotateCcw size={13} /> : <Hexagon size={13} />}
-          {pending ? "Updating…" : active ? "Restore area service" : "Start outage"}
+          {pending ? "Updating…" : active ? "End the outage" : "Start the outage"}
         </button>
         {!active && outage && <p className="text-emerald-700 dark:text-emerald-300" role="status">
-          {recovering ? `Area restored · ${recovering} alarms still recovering. Check device faults if needed.` : "Area restored · all affected alarms recovered."}
+          {recovering ? `Mobile is back. ${recovering} alarms have not proven themselves yet.` : "Mobile is back, and every affected alarm has passed a fresh test."}
         </p>}
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
       </div>}
@@ -122,9 +131,9 @@ export function OutageSimulator({ s, onPlacing }: { s: Snapshot; onPlacing: (on:
   </>;
 }
 
-function OutageLabel({ ring, count }: { ring: [number, number][]; count: number }) {
+function OutageLabel({ ring, offline, backup, elsewhere }: { ring: [number, number][]; offline: number; backup: number; elsewhere: number }) {
   // A transparent polygon keeps the label on the map without intercepting placement clicks.
   return <Polygon positions={ring} interactive={false} pathOptions={{ opacity: 0, fillOpacity: 0 }}>
-    <Tooltip permanent direction="center" className="text-xs">Simulated mobile outage · {count} alarms</Tooltip>
+    <Tooltip permanent direction="center" className="text-xs">Telstra mobile outage (simulated) · {offline} offline · {backup} on home backup · {elsewhere} on another network</Tooltip>
   </Polygon>;
 }

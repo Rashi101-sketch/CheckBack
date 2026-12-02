@@ -1,0 +1,111 @@
+openapi: 3.0.3
+info:
+  title: IoT SIM Reconnect (proposed to Telstra)
+  version: 0.1.0
+  description: |
+    A guarded, paced network reconnect for one IoT SIM: an HSS Cancel Location with re-attach required.
+
+    The operation exists today. Cisco IoT Control Center has it in Spotlight ("Send Cancel Location") and in
+    its legacy SOAP API (SendCancelLocation). Verizon, emnify, 1NCE, floLIVE and Telenor publish it as an API.
+    This proposal adds what a life-safety fleet needs after an outage:
+
+    - It refuses a request that cannot work or could do harm, and the refusal says why.
+    - It paces what it sends. The pace belongs to the network, not the caller.
+    - It is asynchronous, and the result is judged from the SIM's next session, not assumed.
+
+    A working reference implementation runs in CheckBack (backend/app/reconnect.py) at the paths below.
+    In the demo it acts on a simulated network; with Control Center credentials it calls SendCancelLocation.
+servers:
+  - url: /api/proposed/reconnect/v0
+paths:
+  /requests:
+    post:
+      summary: Ask the network to make one SIM attach afresh
+      operationId: requestReconnect
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReconnectRequest"
+            example:
+              device: { phoneNumber: "+61400000108" }
+              reason: STALE_SESSION
+      responses:
+        "202":
+          description: Accepted and queued. It is sent when the pace allows.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reconnect" }
+        "404":
+          description: UNKNOWN_DEVICE. Not an alarm SIM in this account.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Refusal" } } }
+        "409":
+          description: |
+            Refused, because the reconnect cannot work or would do harm. `code` is one of:
+            - `NOT_SILENT`: no loss of connectivity is open for this SIM. A working alarm is never reset.
+            - `OUTAGE_IN_PROGRESS`: a current outage covers the SIM. Wait for service to return.
+            - `SIM_NOT_ACTIVE`: the SIM is suspended, deactivated or blocked. Fix the subscription.
+            - `NOT_REGISTERED`: the network holds no registration, so there is nothing to reset.
+            - `RECENTLY_ACTIVE`: the SIM exchanged data in the last 10 minutes.
+            - `ALREADY_REQUESTED`: one reconnect per SIM per 30 minutes. `requestId` names the earlier one.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Refusal" } } }
+        "501":
+          description: NOT_AVAILABLE. No reconnect can be carried out for this SIM.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Refusal" } } }
+  /requests/{requestId}:
+    get:
+      summary: What happened to a reconnect request
+      operationId: getReconnect
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The request and its current status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reconnect" }
+        "404":
+          description: NOT_FOUND.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Refusal" } } }
+components:
+  schemas:
+    Device:
+      type: object
+      required: [phoneNumber]
+      properties:
+        phoneNumber: { type: string, pattern: '^\+?[0-9]{8,15}$', example: "+61400000108" }
+    ReconnectRequest:
+      type: object
+      required: [device]
+      properties:
+        device: { $ref: "#/components/schemas/Device" }
+        reason: { type: string, maxLength: 120, description: "Why the caller believes a reconnect will help. Kept for audit." }
+    Reconnect:
+      type: object
+      properties:
+        requestId: { type: string, format: uuid }
+        device: { $ref: "#/components/schemas/Device" }
+        status:
+          type: string
+          enum: [QUEUED, SENT, REATTACHED, NO_EFFECT, CANCELLED]
+          description: |
+            QUEUED: waiting for the pace. SENT: the network was asked.
+            REATTACHED: the SIM opened a new session afterwards. NO_EFFECT: it did not, within 8 minutes.
+            CANCELLED: the alarm proved itself before the request was sent.
+        queuePosition: { type: integer, nullable: true }
+        pace:
+          type: object
+          properties:
+            perMinute: { type: integer, description: "Set by the network. 4 in the demo; Verizon's equivalent allows 40 an hour." }
+        requestedAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time, nullable: true }
+        reattachedAt: { type: string, format: date-time, nullable: true }
+        reason: { type: string }
+    Refusal:
+      type: object
+      properties:
+        status: { type: integer }
+        code: { type: string }
+        message: { type: string, description: "Plain words: why, and what would help instead." }
+        requestId: { type: string, format: uuid, description: "Only with ALREADY_REQUESTED." }

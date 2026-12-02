@@ -247,6 +247,7 @@ export default function Story() {
                 <div className="card flex items-center gap-4 p-6 lg:col-span-3">
                   <ShieldCheck className="shrink-0 text-brand-dark" size={28} />
                   <p className="text-lg text-slate-700 dark:text-slate-200"><b className="text-ink dark:text-white">Our ask:</b> help us run a three-month shadow pilot with one alarm provider. On Telstra SIMs, recovery is proven in minutes; elsewhere it waits for the daily test.</p>
+                  <Link to="/lab" className="ml-auto shrink-0 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white hover:bg-ink-3 dark:bg-white dark:text-ink">Now break an alarm live →</Link>
                 </div>
               </div>
             )}

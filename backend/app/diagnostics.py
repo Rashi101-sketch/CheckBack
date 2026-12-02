@@ -63,6 +63,55 @@ LABELS = {"battery": "Battery", "mains": "External power", "radio": "Mobile radi
           "boot_reason": "Last boot reason", "shutdown": "Reported shutdown request", "fault_code": "Provider fault code"}
 
 
+# What to do about each cause, and what not to waste people on.
+ADVICE = {
+    "switched_off": ("Ask the client or family to switch it back on.", "It is not a fault: no technician, no replacement."),
+    "mobile_off": ("Ask the client or family to turn its mobile back on.", "It is not a fault: no technician, no replacement."),
+    "battery": ("Ask the client or family to charge it. It switches itself on when charged.", "No technician and no restart: it only needs power."),
+    "outage": ("Wait for Telstra to restore service, then ask for a fresh test.", "Don't call the client: nothing at their end is wrong."),
+    "damage": ("Call to check on the person, then send a technician or a replacement.", "A restart or a charge is unlikely to help."),
+}
+RANK_WORDS = {3: "Most likely", 2: "Possible", 1: "Unlikely", 0: "Ruled out"}
+
+
+def rank_causes(fresh: dict, net: dict | None, causes: list[dict], silent: bool) -> dict:
+    """Order the usual reasons an alarm goes quiet by how well the evidence supports each one.
+
+    These are rules over what actually reached the server, so staff start with the likeliest cause
+    instead of the same restart script for everything. It is a ranking, not a measured probability.
+    """
+    if not silent:
+        return {"silent": False, "ranked": [], "top": None, "do": "", "dont": ""}
+    codes = {c["code"] for c in causes}
+    shutdown, battery, outage = fresh.get("shutdown"), fresh.get("battery"), (net or {}).get("status")
+    rows: list[dict] = []
+
+    def row(code: str, title: str, score: int, why: str) -> None:
+        rows.append({"code": code, "title": title, "score": score, "why": why})
+
+    row("switched_off", "Someone switched it off", 3 if shutdown == "power_off" else 1,
+        "The alarm told us it was being switched off." if shutdown == "power_off" else "It sent no switch-off message.")
+    row("mobile_off", "Its mobile was turned off", 3 if shutdown == "radio_off" else 1,
+        "The alarm told us its mobile was being turned off." if shutdown == "radio_off" else "It sent no such message.")
+    row("battery", "The battery ran flat", 3 if "power" in codes else 1,
+        "Its last report before going silent was a low-battery warning." if "power" in codes
+        else "Its last report showed a healthy battery." if battery is not None else "It sent no low-battery warning.")
+    row("outage", "A Telstra outage in the area", 3 if outage == "outage" else 0 if outage == "no_reported_outage" else 1,
+        "Telstra reports an outage where this alarm is." if outage == "outage"
+        else "Telstra reports no outage here." if outage == "no_reported_outage"
+        else "No outage has been matched to this alarm.")
+    explained = any(r["score"] == 3 for r in rows)
+    row("damage", "The alarm is damaged or faulty", 3 if "hardware" in codes else 1 if explained else 2,
+        "Its self-test reported a fault." if "hardware" in codes
+        else "Nothing points to a fault, and something else explains the silence." if explained
+        else "It went silent with no warning, and nothing else explains it.")
+    rows.sort(key=lambda r: -r["score"])  # stable: equals keep the order above
+    for index, r in enumerate(rows):
+        r["rank"] = "Most likely" if index == 0 else "Also true" if r["score"] == 3 else RANK_WORDS[r["score"]]
+    do, dont = ADVICE[rows[0]["code"]]
+    return {"silent": True, "ranked": rows, "top": rows[0], "do": do, "dont": dont}
+
+
 class Diagnostics:
     def __init__(self, store: Store, clock) -> None:
         self.store, self.clock = store, clock
@@ -256,6 +305,7 @@ class Diagnostics:
                 "source": reference.get("source", "No device telemetry"), "network": net,
                 "last_known_services": known, "causes": causes, "delivery_verified": verified,
                 "current_findings": current_findings,
+                "ranking": rank_causes(fresh, net, causes, silent=bool(lost) and not verified),
                 "delivery_verified_at": case["verified_at"] if verified else None,
                 "summary": primary["title"], "next_action": (
                     "Fresh delivery verified. Continue monitoring; the last-loss explanation remains in the history."

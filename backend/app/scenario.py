@@ -47,8 +47,10 @@ def chapters(outage: dict) -> list[dict]:
          "caption": "Ken's pendant goes silent, but the network says he isn't in the outage area. A person checks on him now."},
         {"id": "restore", "label": "Restore", "at": e + timedelta(minutes=1),
          "caption": "Service is back. The network is fine, but are the alarms?"},
-        {"id": "recovery", "label": "Recovery", "at": e + timedelta(minutes=30),
-         "caption": "Most alarms prove themselves or are fixed remotely. Arthur's is still stuck, so CheckBack drafts a text to his daughter Sam."},
+        # 25 minutes in: Telstra has reported restoration, the 15-minute wait is over, the diagnosis has run,
+        # the remote fixes have landed and Arthur's text is out.
+        {"id": "recovery", "label": "Recovery", "at": e + timedelta(minutes=25),
+         "caption": "Most alarms proved themselves or were fixed with nobody called. Arthur's never came back, so CheckBack skipped the remote steps and drafted a text to his daughter Sam."},
         {"id": "proof", "label": "Proof", "at": e + timedelta(minutes=90),
          "caption": "Same outage, three ways."},
     ]
@@ -170,19 +172,26 @@ def build_fleet(seed: int = 7) -> tuple[list[dict], list[dict], dict[str, dict]]
     profiles = BACKGROUND_PROFILES[:]
     rng.shuffle(profiles)
     names = FIRST_NAMES[:]
+    backed_up = 0
     for i, profile in enumerate(profiles):
         if profile in ("needs_command", "old_data"):
             model = "Generic 4G pendant (SMS commands)"
         else:
             model = models_cycle[i % 3]
         monitoring = "family" if model == "LiveLife 4GX pendant" else "centre"
+        # Three home units also have a wired link at home. An outage takes their SIM, not their alarms.
+        backup = model == "Tunstall Lifeline Digital" and profile == "auto" and backed_up < 3
+        backed_up += backup
+        if backup:
+            profile = "backup_ok"
         lat, lon = _random_point_in(rings, rng)
         add(dict(
             id=f"C{100 + i}", name=names[i % len(names)], age=rng.randint(70, 94), lat=lat, lon=lon,
             lives_alone=int(rng.random() < 0.6), risk=rng.choice(["high", "medium", "medium", "low"]),
             monitoring=monitoring, contact_name="Family contact" if monitoring == "family" else "",
             contact_phone="04xx xxx xxx" if monitoring == "family" else "",
-            model=model, backup_route="none", backup_status="not_recorded", battery_hours=48, profile=profile,
+            model=model, backup_route="ethernet" if backup else "none",
+            backup_status="configured" if backup else "not_recorded", battery_hours=48, profile=profile,
         ))
 
     for j in range(OTHER_NETWORK_EXTRA):

@@ -6,6 +6,7 @@ import type { CaseDetail, Snapshot } from "../lib/types";
 import { SourceChip } from "./ActivityFeed";
 import { PhoneLinks } from "./PhoneLinks";
 import { DeviceDiagnosis } from "./DeviceDiagnosis";
+import { DiagnosisCard } from "./DiagnosisCard";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -98,6 +99,7 @@ export function CaseDrawer({ caseId, s, onClose, onError }: { caseId: number; s:
             </header>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
+              {c.diagnosis && <div className="mx-5 mb-3"><DiagnosisCard v={c.diagnosis} reconnect={d.reconnect} /></div>}
               <div className="mx-5 mb-3"><DeviceDiagnosis deviceId={d.device.id} version={s.version} /></div>
               <div className={cx("mx-5 mb-4 rounded-xl p-4", g.bg)}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{open ? "Next" : "Outcome"}</div>
@@ -150,7 +152,7 @@ export function CaseDrawer({ caseId, s, onClose, onError }: { caseId: number; s:
                 <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-200">
                   {c.reason_text && <li>• Telstra Loss of Connectivity: {c.reason_text}{c.reason_code !== null ? ` (code ${c.reason_code})` : ""}</li>}
                   <li>
-                    • {c.explained ? "Silence explained by the Telstra outage" : "Silence NOT explained by any Telstra outage"}
+                    • {c.outage_id ? "Silence explained by the Telstra outage" : c.diagnosis && c.explained ? `Explained by the diagnosis: ${c.diagnosis.title}` : "Silence NOT explained by any Telstra outage"}
                     {lv?.verificationResult && <> · Location Verification <b>{lv.verificationResult}</b>{lv.matchRate ? ` (${lv.matchRate}% match)` : ""}</>}
                   </li>
                   {c.search_area && <li>• Location Retrieval: near {c.search_area.suburb.toLowerCase().replace(/\b\w/g, (x) => x.toUpperCase())} (an area ~{Math.round(c.search_area.radius)} m across)</li>}
@@ -180,14 +182,18 @@ export function CaseDrawer({ caseId, s, onClose, onError }: { caseId: number; s:
                         r.state === "now" && "bg-ink text-white dark:bg-white dark:text-ink",
                         r.state === "next" && "text-slate-500 ring-1 ring-slate-200 dark:text-slate-400 dark:ring-white/10",
                         (r.state === "n/a" || r.state === "not needed") && "text-slate-300 line-through ring-1 ring-slate-100 dark:ring-white/5",
+                        r.state === "skipped" && "bg-violet-50 text-violet-500 line-through ring-1 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-400/30",
                       )}
-                      title={r.state === "n/a" ? "This device can't use this step" : r.state}
+                      title={r.state === "skipped" ? `Skipped by the diagnosis. ${r.why || ""}` : r.state === "n/a" ? "This device can't use this step" : r.state}
                     >
                       {r.state === "done" ? <Check size={12} /> : r.state === "now" ? <Loader2 size={12} className="animate-spin" /> : <CircleDashed size={12} />}
                       {i + 1}. {r.label}
                     </li>
                   ))}
                 </ol>
+                {d.ladder.some((r) => r.state === "skipped") && (
+                  <p className="mt-2 text-[12px] text-violet-700 dark:text-violet-300">Struck through in violet: steps the diagnosis showed could not work, so no time was spent on them.</p>
+                )}
               </Section>
 
               <Section title={`Approved restart steps · ${d.model.name}`}>

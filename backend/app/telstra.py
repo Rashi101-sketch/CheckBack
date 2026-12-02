@@ -10,12 +10,14 @@ mode = "live": the TDev sandbox answers; if a call fails, the mock answer is use
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 from datetime import datetime
 import uuid
 from typing import Any, Callable
 from urllib.parse import quote, urlencode
+from xml.sax.saxutils import escape
 
 import httpx
 
@@ -33,6 +35,8 @@ class TelstraClient:
         self.sim = sim
         self._token: str | None = None
         self._token_expiry = 0.0
+        self._icm_token: str | None = None
+        self._icm_expiry = 0.0
         self.responses: dict[str, dict] = {}
         self._http = httpx.AsyncClient(timeout=15.0)
         self._na_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
@@ -115,14 +119,16 @@ class TelstraClient:
         body: dict | None = None,
         allow_partial: bool = False,
         dedupe: str | None = None,
-    ) -> dict:
+        offline_mode: str | None = None,
+        auth: Callable[[str], Any] | None = None,
+    ) -> dict | None:
         correlation_id = str(uuid.uuid4())
         started = time.perf_counter()
         status, mode = 200, "mock"
-        if self.s.live and url:
+        if (self.s.live or auth) and url:
             try:
-                token = await self._token_value()
-                headers = self._headers(correlation_id, token)
+                headers = (await auth(correlation_id) if auth
+                           else self._headers(correlation_id, await self._token_value()))
                 if api.startswith("Location "):
                     headers["x-correlator"] = headers.pop("Correlation-Id")
                 r = await self._http.request(method, url, params=params, json=body,
@@ -146,10 +152,14 @@ class TelstraClient:
                 result = mock()
                 mode = f"live failed ({type(exc).__name__}) - recorded answer used"
                 status = status if status >= 300 else 0
+                if result is None:  # nothing recorded for this API: say so, and let the caller decide without it
+                    result, mode = {}, f"live failed ({type(exc).__name__}) - no answer"
         else:
             result = mock()
-            mode = "replay"  # a recorded real sandbox answer (fixtures/sandbox.json)
-            if self.s.mode == "live":
+            if result is None:
+                return None  # no source for this evidence here (operations mode without that API's key)
+            mode = offline_mode or "replay"  # "replay": a recorded real sandbox answer (fixtures/sandbox.json)
+            if self.s.mode == "live" and not offline_mode:
                 mode = "replay (missing credentials or sandbox URL)"
         summary = summarise(result)
         if dedupe and mode.startswith("replay"):
@@ -160,7 +170,7 @@ class TelstraClient:
         self.store.insert("api_log", {
             "sim_ts": self._now_iso(),
             "api": api, "method": method, "path": display_path,
-            "status": status if not mode.startswith("replay") else (result.get("status") or 200),
+            "status": status if not mode.startswith(("replay", "simulated")) else (result.get("status") or 200),
             "ms": int((time.perf_counter() - started) * 1000),
             "correlation_id": correlation_id, "mode": mode, "summary": summary,
             "request": json.dumps(body or params or {}, separators=(",", ":"))[:2000],
@@ -168,13 +178,104 @@ class TelstraClient:
         })
         return result
 
-    def log_proposed(self, api: str, path: str, summary: str) -> None:
-        """Record a call to an API we propose Telstra adds (simulated in the demo)."""
+    def log_proposed(self, api: str, path: str, summary: str, *, method: str = "POST", status: int = 202,
+                     request: dict | None = None, response: dict | None = None,
+                     mode: str = "proposed API (reference implementation)") -> None:
+        """Record a call to the API we propose Telstra adds. CheckBack serves a working reference
+        implementation of it (app/reconnect.py); the request and response are the real ones."""
         self.store.insert("api_log", {
             "sim_ts": self._now_iso(),
-            "api": api, "method": "POST", "path": path, "status": 202, "ms": 0,
-            "correlation_id": str(uuid.uuid4()), "mode": "proposed API (simulated)", "summary": summary,
+            "api": api, "method": method, "path": path, "status": status, "ms": 0,
+            "correlation_id": str(uuid.uuid4()), "mode": mode, "summary": summary,
+            "request": json.dumps(request or {}, separators=(",", ":"))[:2000],
+            "response": json.dumps(response or {}, separators=(",", ":"))[:6000],
         })
+
+    # ------------------------------------------- evidence for the diagnosis
+    SIMULATED = "simulated (network twin, documented format)"
+
+    async def _icm_headers(self, correlation_id: str) -> dict[str, str]:
+        if not self._icm_token or time.time() >= self._icm_expiry - 60:
+            r = await self._http.post(self.s.icm_token_url, data={
+                "grant_type": "client_credentials", "client_id": self.s.icm_client_id,
+                "client_secret": self.s.icm_client_secret, "scope": "IOT-CONNECTIVITY"})
+            r.raise_for_status()
+            body = r.json()
+            self._icm_token = body["access_token"]
+            self._icm_expiry = time.time() + int(body.get("expires_in", 3600))
+        return {"Authorization": f"Bearer {self._icm_token}", "Accept": "application/json"}
+
+    async def _cc_headers(self, correlation_id: str) -> dict[str, str]:
+        basic = base64.b64encode(f"{self.s.cc_username}:{self.s.cc_api_key}".encode()).decode()
+        return {"Authorization": f"Basic {basic}", "Accept": "application/json"}
+
+    async def service_record(self, dev: dict) -> dict | None:
+        """Telstra IoT Connectivity Service v2: is this SIM active, is it blocked, when was it last connected?
+
+        `GET /v2/services?msisdn=` returns {sims: [ServiceSim], count}. Live with an ICM key; in the demo
+        the network twin answers in the same format; in operations mode without a key there is no answer.
+        """
+        twin = getattr(self.sim, "net", None)
+
+        def summarise(r: dict) -> str:
+            sims = r.get("sims") or []
+            if not sims:
+                return "no SIM record returned"
+            sim = sims[0]
+            return (f"SIM {sim.get('serviceStatus')}, blocked {str(bool(sim.get('isBlocked'))).lower()}, "
+                    f"last connected {str(sim.get('lastConnected'))[11:16]} UTC")
+
+        result = await self._call(
+            "IoT Connectivity Service", "GET",
+            self.s.icm_base.rstrip("/") + "/v2/services" if self.s.icm_live else "", "/v2/services",
+            mock=lambda: twin.services_response(dev["id"]) if twin else None, summarise=summarise,
+            params={"msisdn": dev["msisdn"]}, offline_mode=self.SIMULATED,
+            auth=self._icm_headers if self.s.icm_live else None)
+        sims = (result or {}).get("sims") or []
+        return sims[0] if sims else None
+
+    async def session_info(self, dev: dict) -> dict | None:
+        """Cisco IoT Control Center: the SIM's current or most recent data session.
+
+        `GET /rws/api/v1/devices/{iccid}/sessionInfo` returns dateSessionStarted and dateSessionEnded
+        (null while the session is open). Needs the SIM's ICCID and a Control Center API key.
+        """
+        twin = getattr(self.sim, "net", None)
+        iccid = dev.get("iccid") or (twin.sims.get(dev["id"], {}).get("iccid") if twin else None)
+        path = f"/rws/api/v1/devices/{iccid or 'unknown'}/sessionInfo"
+
+        def summarise(r: dict) -> str:
+            if not r.get("dateSessionStarted"):
+                return "no session on record"
+            state = "ended " + str(r["dateSessionEnded"])[11:16] if r.get("dateSessionEnded") else "still open"
+            return f"session started {str(r['dateSessionStarted'])[11:16]} UTC, {state}"
+
+        result = await self._call(
+            "Control Center session", "GET", self.s.cc_base + path if self.s.cc_live and iccid else "", path,
+            mock=lambda: twin.session_info(dev["id"]) if twin else None, summarise=summarise,
+            offline_mode=self.SIMULATED, auth=self._cc_headers if self.s.cc_live else None)
+        return result or None
+
+    async def cancel_location(self, iccid: str) -> bool:
+        """Control Center's legacy SOAP `SendCancelLocation`: the operation behind the reconnect nudge.
+
+        Built from the public JasperAPI.xsd (request: iccid; response: status SUCCESS or FAILURE).
+        It has not been run against a live tenant: Telstra would have to enable it for the account.
+        """
+        envelope = (
+            '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+            'xmlns:sch="http://api.jasperwireless.com/ws/schema"><soapenv:Header>'
+            '<wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
+            f'<wsse:UsernameToken><wsse:Username>{escape(self.s.cc_username)}</wsse:Username>'
+            '<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">'
+            f'{escape(self.s.cc_password)}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header>'
+            f'<soapenv:Body><sch:SendCancelLocationRequest><sch:messageId>{uuid.uuid4()}</sch:messageId>'
+            f'<sch:version>1.0</sch:version><sch:licenseKey>{escape(self.s.cc_license_key)}</sch:licenseKey>'
+            f'<sch:iccid>{escape(iccid)}</sch:iccid></sch:SendCancelLocationRequest></soapenv:Body></soapenv:Envelope>')
+        r = await self._http.post(self.s.cc_base + "/ws/service/terminal", content=envelope.encode(), headers={
+            "Content-Type": "text/xml; charset=utf-8",
+            "SOAPAction": "http://api.jasperwireless.com/ws/service/terminal/SendCancelLocation"})
+        return r.status_code == 200 and "SUCCESS" in r.text
 
     # ----------------------------------------------------------------- APIs
     async def network_status(self, suburb: str, state: str, postcode: str,

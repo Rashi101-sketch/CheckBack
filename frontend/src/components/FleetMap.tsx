@@ -226,6 +226,14 @@ export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, simula
           const spotlight = !!cl.spotlight;
           const demo = s.battery_demos?.[d.id];
           const canOpenDevice = v.group === "ok" || v.group === "protected" || (demo && !demo.last_event_id);
+          const hasBackup = d.backup_route === "wifi" || d.backup_route === "ethernet";
+          // Why this alarm is, or is not, affected by the outage drawn on the map.
+          const area = s.manual_outage?.active ? s.manual_outage : null;
+          const why = area?.other_network_ids?.includes(d.id) ? "On another network: the Telstra outage does not touch it"
+            : area?.backup_ids?.includes(d.id) ? "Mobile is down here: connected through its home internet backup"
+            : area?.device_ids.includes(d.id) ? "Mobile is down here and it has no backup"
+            : d.carrier !== "Telstra" ? `SIM on ${d.carrier.toLowerCase()}: Telstra cannot see it`
+            : hasBackup ? "Has a home internet backup as well as its SIM" : "";
           return (
             <Marker
               key={`${d.id}-${outagePlacing}`}
@@ -246,7 +254,7 @@ export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, simula
             >
               <Tooltip direction="top" offset={[0, -6]}>
                 <b>{cl.name}</b>, {cl.age} · {style.label}
-                {d.carrier !== "Telstra" ? ` · ${d.carrier}` : ""}
+                {why && <><br />{why}</>}
               </Tooltip>
             </Marker>
           );

@@ -11,7 +11,13 @@ All four Telstra APIs are called from our server against the TDev sandbox; the o
 Outage data tells you a suburb was hit, so you'd call everyone (53 here). Monitoring software flags a silent alarm only after it misses its daily test, up to a day later. CheckBack joins both: Telstra's signals say which alarms were affected, and the provider's test feed proves which are back. *Show:* `/proof`.
 
 **3. (Core network) Won't you cause a signalling storm after an outage?**
-No. Most alarms reconnect on their own, and we wait 15 minutes first. Nudges only go to SIMs that are still detached, paced at a configurable rate (4 per minute in the demo), and they're a proposed API that Telstra would control. *Show:* a nudge line in the activity feed ("3 still queued at 4/min").
+No. Most alarms reconnect on their own, and we wait 15 minutes first. A reconnect is only requested for a SIM the network still holds a stale session for (6 of 47 in the demo), never for one that is detached, where it could not work anyway. The API paces what it sends (4 a minute in the demo; Verizon's equivalent allows 40 an hour) and the pace is Telstra's to set. It also holds off while most of the area is still coming back. GSMA TS.34 asks exactly this of a platform talking to many devices, and Telstra's own March 2024 incident involved alarm devices registering at once. *Show:* a reconnect call in the API inspector with its queue position.
+
+**3b. (Core network) A Cancel Location only reaches a registered SIM.**
+Yes, and the API enforces it: `409 NOT_REGISTERED, nothing to reset`. For those alarms CheckBack skips the reconnect and the SMS and sends a person straight away. *Show:* `/lab` → Switched off → "Try a network reconnect anyway".
+
+**3c. How do you know why an alarm is silent? Could it be medical?**
+The network tells us whose problem it is: an outage, the SIM, a stale session, the device, or power. It cannot tell us about the person and we never claim it does. A silence nothing explains goes to a named person, by priority. Details: `docs/triage.md`.
 
 **4. (Open APIs) Which API mattered most?**
 Location Verification, for Ken. Without it his silence looks like the outage, and he waits hours. With it, plus Retrieval and Network Availability, a person calls his wife straight away. *Show:* `/story?step=ken`.
@@ -41,7 +47,7 @@ Shadow pilot: CheckBack reads their test feed (a CSV or API export from their mo
 The Copilot explains cases, answers "who's still unprotected and why", and drafts texts, call scripts and handovers. Its tools only read data or write drafts; people approve every action, and every tool call is shown. It runs Google Gemini with a key (it moves to another Gemini model if one is busy), and rules without one (the same tools), so the stage demo can't depend on venue internet. *Show:* Ask the Copilot → "Why is Ken on the list?".
 
 **11. (Cisco) Where does Control Center fit?**
-The reconnect nudge: Control Center's Cancel Location, exposed as a paced, rate-limited API, makes a stuck SIM re-register without a truck roll.
+Twice. Its session details (`sessionInfo`) are how we tell a stale session from a device that is gone. And the reconnect is its Cancel Location: Spotlight has it, the legacy SOAP API has `SendCancelLocation`, and we wrote that adapter from the public schema (not yet run against a live tenant). What we add is the guardrails and the pacing that make it safe to offer as an API.
 
 **12. Couldn't a monitoring-software vendor just add this?**
 They could add a dashboard, but they don't have the network signals. The value is Telstra's loss events, outage records and location checks joined to the recovery workflow. That's why we see Telstra as the partner, with the software vendors as the channel.

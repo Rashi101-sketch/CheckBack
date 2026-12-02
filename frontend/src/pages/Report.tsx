@@ -96,6 +96,38 @@ export default function Report() {
               <Tile label="Not visible" value={m.not_visible} hint="other networks: daily test" />
             </div>
 
+            {(m.causes?.length ?? 0) > 0 && (
+              <section className="rounded-xl bg-white p-5 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <h2 className="font-semibold text-ink dark:text-white">What was actually wrong</h2>
+                  <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                    {m.diagnosed} alarms did not come back by themselves. Each was diagnosed from network evidence before anyone was called.
+                  </p>
+                </div>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead><tr className="text-left text-[12px] uppercase tracking-wide text-slate-500 dark:text-slate-400"><th className="pb-2">Cause found</th><th className="pb-2">Whose problem</th><th className="pb-2 text-right">Alarms</th><th className="pb-2 text-right">Protected</th><th className="pb-2 text-right">People contacted</th></tr></thead>
+                    <tbody>
+                      {m.causes.map((c) => (
+                        <tr key={c.code} className="border-t border-slate-100 dark:border-white/5">
+                          <td className="py-2 font-medium text-ink dark:text-white">{c.title}</td>
+                          <td className="py-2 text-slate-600 dark:text-slate-300">{c.cause}</td>
+                          <td className="py-2 text-right tabular-nums">{c.count}</td>
+                          <td className="py-2 text-right tabular-nums text-protected-ink">{c.protected}</td>
+                          <td className={cx("py-2 text-right tabular-nums", c.contacted ? "text-person-ink" : "text-protected-ink")}>{c.contacted || "none"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-3 text-[13px] text-slate-600 dark:text-slate-300">
+                  <b className="text-ink dark:text-white">{m.fixed_without_contact}</b> were fixed without contacting anyone.{" "}
+                  <b className="text-ink dark:text-white">{m.steps_skipped}</b> remote steps that could not have worked were never tried, so a person reached those alarms{" "}
+                  <b className="text-ink dark:text-white">{m.minutes_not_wasted} alarm-minutes</b> sooner than a fixed order of steps would have.
+                </p>
+              </section>
+            )}
+
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="rounded-xl bg-white p-5 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
                 <h2 className="mb-3 font-semibold text-ink dark:text-white">How each alarm was protected</h2>

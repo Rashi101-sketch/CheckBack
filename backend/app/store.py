@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS devices (
     connected INTEGER DEFAULT 1,
     last_seen TEXT,
     last_test_at TEXT, last_test_seq INTEGER DEFAULT 0,
-    backup_test_at TEXT, backup_test_seq INTEGER DEFAULT 0
+    backup_test_at TEXT, backup_test_seq INTEGER DEFAULT 0,
+    iccid TEXT, imei TEXT         -- optional: Control Center session lookups, and spotting a moved SIM
 );
 CREATE TABLE IF NOT EXISTS outages (
     id TEXT PRIMARY KEY,
@@ -57,7 +58,9 @@ CREATE TABLE IF NOT EXISTS cases (
     fixed_by TEXT, family_test_pending INTEGER DEFAULT 0,
     seq_at_open INTEGER DEFAULT 0,
     people_needed INTEGER DEFAULT 0,
-    family_test_route TEXT
+    family_test_route TEXT,
+    diagnosis TEXT,               -- the latest verdict (app/triage.py) with its evidence, as JSON
+    tried TEXT                    -- the steps already taken for this case, as JSON
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,8 +109,9 @@ class Store:
         self.conn.executescript(SCHEMA)
         # Keep existing demo databases usable when upgrading the verification rule.
         for table, columns in {
-            "devices": {"backup_test_at": "TEXT", "backup_test_seq": "INTEGER DEFAULT 0"},
-            "cases": {"family_test_route": "TEXT"},
+            "devices": {"backup_test_at": "TEXT", "backup_test_seq": "INTEGER DEFAULT 0",
+                        "iccid": "TEXT", "imei": "TEXT"},
+            "cases": {"family_test_route": "TEXT", "diagnosis": "TEXT", "tried": "TEXT"},
             "clients": {"spotlight": "TEXT", "story": "TEXT"},
             "api_log": {"request": "TEXT", "response": "TEXT"},
             "events": {"source": "TEXT"},

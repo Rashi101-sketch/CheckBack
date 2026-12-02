@@ -1,6 +1,7 @@
 import { ChevronDown, Star, UserRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cx, deviceGroups, GROUPS, hhmm } from "../lib/format";
+import { CAUSES } from "./DiagnosisCard";
 import type { Case, Client, Snapshot } from "../lib/types";
 
 const LADDER = ["wait", "nudge", "device_command", "guided_restart", "visit"];
@@ -43,6 +44,11 @@ function Row({ c, client, selected, onSelect }: { c: Case; client?: Client; sele
           {c.owner && (
             <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700 dark:bg-white/10 dark:text-slate-200">
               <UserRound size={11} /> {c.owner}
+            </span>
+          )}
+          {c.diagnosis && (
+            <span title={c.diagnosis.evidence.map((e) => e.text).join("\n")} className={cx("inline-block max-w-[190px] truncate rounded px-1.5 py-0.5 font-medium", CAUSES[c.diagnosis.cause].chip)}>
+              {c.diagnosis.title}
             </span>
           )}
           {c.group !== "protected" && <LadderDots c={c} />}

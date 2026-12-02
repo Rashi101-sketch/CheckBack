@@ -183,7 +183,7 @@ def test_device_conditions_combine_faults_and_delay_verification():
                 await advance("routing", "attention")
                 assert not demo.conditions["power"]
                 await conditions(power=True)
-                await advance("routing", "reconnecting", "attention")
+                await advance("routing", "attention")
                 await action("fresh_test", 409)
                 assert not world.engine.case(case_id)["verified_at"]
                 assert demo.conditions["low_battery"]
@@ -191,7 +191,7 @@ def test_device_conditions_combine_faults_and_delay_verification():
                 await conditions(charging=True)
                 await advance("routing", "charging")
                 assert demo.conditions["low_battery"]
-                await advance("routing", "ready")
+                await advance("restarting", "routing", "reconnecting", "ready")
                 assert not demo.conditions["low_battery"]
                 assert world.sim.battery_snapshot()[device_id]["battery_percent"] == 90
                 await action("fresh_test")
@@ -366,17 +366,17 @@ def test_device_events_follow_the_changed_connection_and_preserve_unaffected_tes
                 assert detaches() == 1 and network_checks() == before + 1
 
                 await conditions(low_battery=True)
-                assert connection()["route"] == "cellular"
-                await advance("routing", "attention")
+                assert connection()["route"] is None and connection()["battery_percent"] == 0
+                await advance("checking", "routing", "attention")
                 await conditions(charging=True)
-                await advance("routing", "charging", "routing", "ready")
+                await advance("routing", "charging", "restarting", "routing", "reconnecting", "ready")
                 assert connection()["route"] == "cellular"
                 assert connection()["battery_percent"] == 90
-                assert detaches() == 1 and network_checks() == before + 1
+                assert detaches() == 2 and network_checks() == before + 2
                 await conditions(power=False)
                 assert connection()["route"] is None
                 await advance("checking", "routing", "attention")
-                assert detaches() == 2 and network_checks() == before + 2
+                assert detaches() == 3 and network_checks() == before + 3
 
     asyncio.run(run())
 
@@ -403,7 +403,7 @@ def test_switch_controls_keep_an_empty_legacy_battery_offline_until_charged():
                 assert snapshot["route"] is None and snapshot["connecting_route"] is None
                 assert snapshot["battery_percent"] == 0
                 assert (await client.post(path + "/conditions", json={"charging": True})).status_code == 200
-                await advance("routing", "charging", "routing", "reconnecting", "ready")
+                await advance("routing", "charging", "restarting", "routing", "reconnecting", "ready")
                 assert world.sim.battery_snapshot()["D101"]["route"] == "cellular"
                 assert world.sim.battery_snapshot()["D101"]["battery_percent"] == 90
 

@@ -143,6 +143,12 @@ class CopilotTools:
             "loss_reason": c.get("reason_text"), "search_area": c.get("search_area"),
             "location_checks": [x.get("verificationResult") for x in d.get("location_checks", [])],
             "ladder": [f"{r['label']}: {r['state']}" for r in d.get("ladder", [])],
+            # The diagnosis: whose problem it is, the evidence, and why that action was chosen.
+            "diagnosis": (lambda v: {"verdict": v["title"], "cause": v["cause_label"], "confidence": v["confidence"],
+                                     "evidence": [f"[{x['source']}] {x['text']}" for x in v["evidence"]],
+                                     "action": v["action"], "why": v["why_action"],
+                                     "steps_skipped": [f"{x['rung']}: {x['why']}" for x in v["skipped"]]}
+                          )(c["diagnosis"]) if c.get("diagnosis") else None,
             "history": [f"{e['ts'][11:16]} [{e['source']}] {e['text']}" for e in d.get("history", [])
                         if e["kind"] != "status"][-12:],
         }

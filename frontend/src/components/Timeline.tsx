@@ -31,7 +31,7 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
   const batteryRunning = Object.values(s.battery_demos ?? {}).some((run) => !run.last_event_id);
   const simulationRunning = batteryRunning || Boolean(s.manual_outage?.active);
   let caption = cur.caption;
-  if (s.manual_outage?.active) caption = "Restore area service from the map to watch recovery.";
+  if (s.manual_outage?.active) caption = "End the outage from the map to watch each alarm prove it works again.";
   else if (batteryRunning) caption = "Restore the device to watch automatic recovery.";
   else if (cur.id === "before" && Object.keys(s.battery_demos ?? {}).length) caption = "Select a green alarm to try another recovery.";
 

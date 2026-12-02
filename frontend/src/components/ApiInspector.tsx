@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, Lightbulb, Loader2, MapPin, Radio, ShieldCheck, WifiOff, X, Zap } from "lucide-react";
+import { ArrowRight, ChevronRight, Lightbulb, Loader2, MapPin, Radio, RefreshCw, ScanSearch, ShieldCheck, Timer, WifiOff, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { cx, hhmm, sourceBadge } from "../lib/format";
@@ -9,10 +9,14 @@ const APIS = [
   { name: "Network Availability", Icon: Radio, role: "Is there an outage in the area?", decision: "Separate outage from unexplained silence" },
   { name: "Location Verification", Icon: ShieldCheck, role: "Is the pendant inside the affected area?", decision: "Check whether the outage applies" },
   { name: "Location Retrieval", Icon: MapPin, role: "Where should we investigate next?", decision: "Find the area for the next network check" },
+  { name: "IoT Connectivity Service", Icon: ScanSearch, role: "Is the SIM active, blocked, and when was it last connected?", decision: "A SIM problem is fixed with Telstra, never by calling the customer" },
+  { name: "Control Center session", Icon: Timer, role: "Does the network still hold a session for this SIM?", decision: "Stale session: reconnect. No session: only the device can come back" },
+  { name: "Reconnect nudge", Icon: RefreshCw, role: "Can the network make this SIM attach afresh?", decision: "Accepted and paced, or refused with the reason" },
 ];
 
 export const PROPOSED = [
-  { name: "Reconnect nudge", ask: "A paced API to re-register a stuck SIM, based on Control Center’s Cancel Location.", why: "Recover stranded alarms remotely.", label: "Simulated in demo" },
+  { name: "Reconnect nudge", ask: "A guarded, paced API for the Cancel Location that Control Center already has. It refuses a SIM that is not registered, suspended, in an outage or working, and paces the rest.", why: "Recover stale SIMs without calling anyone, and without a signalling storm.", label: "Running here: reference implementation" },
+  { name: "Attach attempts and reject cause", ask: "For a silent SIM: is the device trying to attach, and what did the network answer?", why: "Tell a locked-out modem from a dead one before sending anyone.", label: "Suggested capability" },
   { name: "Back-online event", ask: "Notify CheckBack when the SIM reconnects.", why: "Start delivery verification sooner.", label: "Suggested capability" },
   { name: "Settable detection time", ask: "Let providers choose the silent-loss detection window for critical alarms.", why: "Notice silent devices sooner.", label: "Suggested capability" },
   { name: "Outage webhooks", ask: "Push outage and restoration events instead of repeated polling.", why: "Reduce calls and start recovery promptly.", label: "Suggested capability" },
@@ -107,10 +111,10 @@ export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void 
       </div>
       <div role="tabpanel" id={`api-panel-${tab}`} aria-labelledby={`api-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-5">
         {tab === "used" ? <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500 dark:text-slate-400">Four integrations. Each answers a different question.</p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500 dark:text-slate-400">Four featured Telstra APIs, two more for the diagnosis, and the API we propose. Each answers a different question.</p>
             <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:border-white/10 dark:bg-slate-900">{s.mode === "live" ? "Check each call for its source" : "Recorded sandbox responses"}</span>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">{APIS.map(({ name, Icon, role, decision }) => {
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{APIS.map(({ name, Icon, role, decision }) => {
             const latest = s.api_log.find((row) => row.api === name);
             const badge = latest ? sourceBadge(latest.mode) : null;
             return <button key={name} aria-pressed={filter === name} onClick={() => setFilter(filter === name ? "all" : name)}
@@ -128,7 +132,7 @@ export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void 
           {check && <p role="status" className={cx("mb-3 rounded-lg p-2.5 text-xs", check.ok ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>{check.text}</p>}
           <ul className="space-y-2">{rows.map((row) => <CallRow key={row.id} row={row} />)}{rows.length === 0 && <li className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-xs text-slate-400">No calls for this API yet.</li>}</ul>
         </> : <>
-          <div className="mb-4 rounded-xl border border-violet-200 bg-violet-50 p-4 dark:border-violet-500/20 dark:bg-violet-500/5"><p className="flex items-center gap-2 text-sm font-semibold text-violet-900 dark:text-violet-200"><Lightbulb size={16} />What would make recovery faster?</p><p className="mt-1.5 text-xs leading-relaxed text-violet-700 dark:text-violet-300">Five proposed additions to Telstra’s APIs. These are suggestions; the reconnect nudge is simulated in this demo.</p></div>
+          <div className="mb-4 rounded-xl border border-violet-200 bg-violet-50 p-4 dark:border-violet-500/20 dark:bg-violet-500/5"><p className="flex items-center gap-2 text-sm font-semibold text-violet-900 dark:text-violet-200"><Lightbulb size={16} />What would make recovery faster?</p><p className="mt-1.5 text-xs leading-relaxed text-violet-700 dark:text-violet-300">Six additions to Telstra’s APIs. The reconnect nudge runs in this app as a reference implementation: open one of its calls under “APIs used” to see real requests, queue positions and refusals.</p></div>
           <ol className="space-y-3">{PROPOSED.map((proposal, index) => <li key={proposal.name} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
             <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-violet-50 text-[11px] font-semibold text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{String(index + 1).padStart(2, "0")}</span>
             <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{proposal.name}</h3><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-medium text-slate-500 dark:bg-white/5">{proposal.label}</span></div><p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{proposal.ask}</p><p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"><ArrowRight size={12} />{proposal.why}</p></div>
