@@ -1,14 +1,12 @@
-import { useState } from "react";
-import { ActivityFeed } from "../components/ActivityFeed";
+import { useState, type CSSProperties } from "react";
 import { ApiInspector } from "../components/ApiInspector";
 import { CaseDrawer } from "../components/CaseDrawer";
 import { CopilotPanel } from "../components/CopilotPanel";
 import { Counters } from "../components/Counters";
+import { ConsolePanels, ResizeHandle, useConsoleLayout } from "../components/ConsolePanels";
 import { DeviceDemo } from "../components/DeviceDemo";
 import { FleetMap } from "../components/FleetMap";
 import { PhonesModal } from "../components/PhonesModal";
-import { Pipeline } from "../components/Pipeline";
-import { Queue } from "../components/Queue";
 import { Timeline } from "../components/Timeline";
 import { TopBar } from "../components/TopBar";
 import { Toast } from "../components/Toast";
@@ -24,6 +22,7 @@ export default function Console() {
   const [phones, setPhones] = useState(false);
   const [copilot, setCopilot] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const { layout, setLayout } = useConsoleLayout();
   const demoDevice = s?.devices.find((device) => device.id === demoId);
   const activeDemos = Object.entries(s?.battery_demos ?? {}).filter(([, demo]) => !demo.last_event_id);
 
@@ -39,14 +38,12 @@ export default function Console() {
         <div className="grid flex-1 place-items-center text-sm text-slate-500 dark:text-slate-400">{error || "Connecting to CheckBack…"}</div>
       ) : (
         // Large screens: one fixed-height screen, each panel scrolls inside itself.
-        <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto]">
-          <div className="lg:col-span-2">
-            <Pipeline s={s} />
-          </div>
-          <div className="lg:col-span-2">
+        <main style={{ "--console-sidebar-width": `${layout.width}px` } as CSSProperties}
+          className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-3 p-3 lg:min-h-0 lg:gap-x-0 lg:grid-cols-[minmax(0,1fr)_16px_var(--console-sidebar-width)] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+          <div className="lg:col-span-3">
             <Counters s={s} />
           </div>
-          <div className="relative h-[420px] min-w-0 lg:h-auto lg:min-h-0">
+          <div className="relative h-[420px] min-w-0 lg:col-start-1 lg:row-start-2 lg:h-auto lg:min-h-0">
             <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} onSelectDevice={s.config.operations ? undefined : openDemo} simulateOutage />
             {!s.config.operations && (
               <div className="absolute left-2 top-2 z-[400] rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow dark:bg-slate-900 dark:text-slate-200">
@@ -64,13 +61,14 @@ export default function Console() {
               </div>
             )}
           </div>
-          <div className="h-[680px] min-w-0 lg:row-span-2 lg:h-auto lg:min-h-0">
-            <div className="grid h-full grid-cols-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
-              <Queue s={s} selected={selected} onSelect={setSelected} />
-              <ActivityFeed events={s.events} onCase={setSelected} />
-            </div>
+          <ResizeHandle orientation="vertical" label="Resize console sidebar" value={layout.width} min={320} max={680} direction={-1}
+            onChange={(width) => setLayout((previous) => ({ ...previous, width }))}
+            className="hidden lg:col-start-2 lg:row-start-2 lg:row-span-2 lg:flex" />
+          <div className="h-[680px] min-w-0 lg:col-start-3 lg:row-start-2 lg:row-span-2 lg:h-auto lg:min-h-0">
+            <ConsolePanels s={s} selected={selected} onSelect={setSelected} layout={layout}
+              onLayout={(change) => setLayout((previous) => ({ ...previous, ...change }))} />
           </div>
-          <div>
+          <div className="lg:col-start-1 lg:row-start-3">
             {s.config.operations ? (
               <div className="card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-[13px] text-slate-600 dark:text-slate-300">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-protected-soft px-2.5 py-1 text-[12px] font-semibold text-protected-ink">
