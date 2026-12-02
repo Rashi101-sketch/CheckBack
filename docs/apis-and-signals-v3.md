@@ -13,6 +13,8 @@ Every API changes a decision. All four were called **from the CheckBack server a
 
 ## The rules that turn signals into actions
 
+Device-level cause investigation is implemented in the [low-traffic health and diagnostic layer](device-diagnostics.md). Provider telemetry retains per-metric observation times and a snapshot frozen at the last loss. The diagnosis panel distinguishes reported conditions, likely causes and unresolved possibilities; it never treats missing outage records as proof of hardware damage. Reading real device health requires a supported provider/manufacturer integration.
+
 1. **Signal**: loss events, outage records and location answers arrive; each line in a case's history records which one it came from.
 2. **Insight**: a silence is *explained* only if Telstra reports an outage where the alarm is (postcode for home units, Location Verification for pendants). An alarm is *back* only when a fresh test sent after restoration reaches its recipient (the centre, or a family member who confirms).
 3. **Decision**: the recovery ladder (wait 15 min → network nudge → SMS command → guided restart → visit), skipping steps a device can't use, and a priority score (risk, lives alone, no working backup, time unprotected, unexplained, night).

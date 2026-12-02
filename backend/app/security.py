@@ -54,7 +54,7 @@ class SecurityBoundary:
         async def reject(status, detail):
             await JSONResponse({"detail": detail, "request_id": request_id}, status_code=status)(scope, receive, secure_send)
 
-        ingestion = path.startswith("/webhooks/") or path == "/api/device-signals"
+        ingestion = path.startswith("/webhooks/") or path in ("/api/device-signals", "/api/device-health")
         operator = path.startswith("/api/") and path not in ("/api/health", "/api/config") and not ingestion
         expected = s.ingest_token if ingestion else s.operator_token
         provided = headers.get(b"x-checkback-key", b"")

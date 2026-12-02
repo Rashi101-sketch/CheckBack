@@ -24,6 +24,7 @@ from .catalog import DEVICE_MODELS
 from . import geo
 from .config import BASE_DIR, MELBOURNE, settings
 from .engine import Engine, iso
+from .diagnostics import HealthBatch, HealthReport
 from .fleet import load_fleet
 from .ops import LiveField
 from .realtime import hub
@@ -84,6 +85,7 @@ class World:
         self.sim.engine = self.engine
         self.sim.deliver_loss = self.post_loss_event
         self.sim.deliver_signal = self.engine.on_device_signal
+        self.sim.seed_health()
         await self._subscribe_loss_events(devices)
         await self.engine.tick()
 
@@ -269,6 +271,25 @@ async def device_signal(signal: Signal) -> dict:
     """The alarm provider's monitoring feed (test signals). Simulated in the demo."""
     async with world.lock:
         return await world.engine.on_device_signal(signal.model_dump())
+
+
+@app.post("/api/device-health")
+async def device_health(report: HealthReport | HealthBatch) -> dict:
+    """Provider-authenticated, bounded health deltas. Never accessible to public demo ingestion."""
+    async with world.lock:
+        reports = report.reports if isinstance(report, HealthBatch) else [report]
+        devices = [world.engine.device_by_msisdn(item.msisdn) for item in reports]
+        if any(not dev for dev in devices):
+            raise HTTPException(404, "Unknown device; no reports in this request were applied")
+        results = [world.engine.diagnostics.ingest(dev["id"], item) for dev, item in zip(devices, reports)]
+        return {"received": len(results), "results": results} if isinstance(report, HealthBatch) else results[0]
+
+
+@app.get("/api/devices/{device_id}/diagnosis")
+async def device_diagnosis(device_id: str) -> dict:
+    async with world.lock:
+        _known_device(device_id)
+        return world.engine.diagnosis(device_id)
 
 
 # ------------------------------------------------------------------ console

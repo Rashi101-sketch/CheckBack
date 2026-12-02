@@ -1,4 +1,4 @@
-import type { BatteryAction, CaseDetail, DeviceConditions, Snapshot } from "./types";
+import type { BatteryAction, CaseDetail, DeviceConditions, Diagnosis, Snapshot } from "./types";
 
 const KEY = "checkback.operator";
 
@@ -31,6 +31,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
     if (res.status === 401) throw new Error("This workspace needs an access key.");
+    if (res.status === 404 && path.startsWith("/api/devices/") && path.endsWith("/diagnosis") &&
+        (!detail.detail || detail.detail === "Not Found")) {
+      throw new Error("Health diagnosis needs the updated server. Restart CheckBack with .\\start.ps1, then refresh this page.");
+    }
     if (res.status === 404 && path.startsWith("/api/sim/device/") && path.endsWith("/conditions") &&
         (!detail.detail || detail.detail === "Not Found")) {
       throw new Error("Device controls need the updated server. Restart CheckBack with .\\start.ps1, then refresh this page.");
@@ -52,6 +56,7 @@ export type CaseActionName =
 
 export const api = {
   state: () => call<Snapshot>("/api/state"),
+  diagnosis: (deviceId: string) => call<Diagnosis>(`/api/devices/${encodeURIComponent(deviceId)}/diagnosis`),
   caseDetail: (id: number) => call<CaseDetail>(`/api/cases/${id}`),
   action: (id: number, action: CaseActionName, extra: { owner?: string; note?: string } = {}) =>
     call<{ ok: boolean }>(`/api/cases/${id}/action`, { action, actor: "Operator (you)", ...extra }),

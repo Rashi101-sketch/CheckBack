@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from .config import MELBOURNE
 from . import geo
+from .diagnostics import HealthReport
 from .replay import replay
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,24 @@ class Simulator:
         self._schedule_scenario()
 
     # ------------------------------------------------------------------ queue
+    def seed_health(self) -> None:
+        for dev_id in self.devices:
+            self.publish_health(dev_id, {"power": True, "radio": True, "wifi": False,
+                                        "charging": False, "damaged": False, "low_battery": False}, "cellular")
+
+    def publish_health(self, dev_id: str, conditions: dict, route: str | None, shutdown: str = "none") -> None:
+        """Only a reachable simulated device can upload health. Abrupt damage/power loss stays silent."""
+        if not route or not conditions["power"] or conditions["damaged"]:
+            return
+        truth = self.truth[dev_id]
+        truth["health_seq"] = truth.get("health_seq", 0) + 1
+        self.engine.diagnostics.ingest(dev_id, HealthReport(
+            msisdn=self.devices[dev_id]["msisdn"], session=f"demo-{dev_id}", seq=truth["health_seq"],
+            ts=self.clock.now().isoformat(), metrics={"battery": round(truth["battery"] * 100),
+                "mains": conditions["charging"], "radio": conditions["radio"], "registered": route == "cellular",
+                "wifi": route == "wifi", "self_test": "pass", "rsrp_dbm": -80,
+                "modem_failures": 0, "boot_reason": "power_on", "shutdown": shutdown}), source="Device simulator")
+
     def at(self, when: datetime, label: str, fn: Callable[[], Awaitable[Any] | None]) -> None:
         heapq.heappush(self._queue, (when, next(self._seq), label, fn))
 
@@ -313,7 +332,8 @@ class Simulator:
                         geo.point_in_area(self.engine.client_for_device(d["id"])["lat"],
                                           self.engine.client_for_device(d["id"])["lon"], [ring])]
             self.manual_outage = {"active": True, "lat": lat, "lon": lon, "radius_m": radius_m,
-                                  "ring": [[y, x] for x, y in ring], "device_ids": affected}
+                                  "ring": [[y, x] for x, y in ring], "device_ids": affected,
+                                  "started_at": self.clock.now().isoformat()}
             text = f"Manual hexagon outage started. Mobile service blocked for {len(affected)} Telstra alarms inside the simulated area. Wi-Fi is unaffected."
         else:
             if not self.manual_outage or not self.manual_outage["active"]:
@@ -345,6 +365,12 @@ class Simulator:
         if not was_active:
             self._device_tick_at = None
         self._advance_device_clock()
+        prior_route = (previous.connected_route if previous and previous.conditions else "cellular" if device["connected"] else None)
+        # Graceful software shutdown can send an intent before disconnecting. A sudden fault cannot.
+        if not network_change and not changes.get("damaged"):
+            shutdown = "power_off" if changed.get("power") is False else "radio_off" if changed.get("radio") is False else None
+            if shutdown:
+                self.publish_health(dev_id, conditions, prior_route, shutdown)
         conditions.update(changed)
         active = previous and not previous.last_event_id
         current_route = (previous.connected_route if previous and previous.conditions
@@ -383,7 +409,11 @@ class Simulator:
             run.reported_mobile = bool(device["connected"])
             run.case_id = case["id"] if case else None
         self.battery_runs[dev_id] = run
+        if current_route and not run.connected_route:
+            self.engine.diagnostics.loss(dev_id, self.clock.now(), "Simulated connection loss",
+                                         self.engine.diagnostic_network(dev_id))
         if harmless:
+            self.publish_health(dev_id, conditions, run.connected_route)
             if not active:
                 run.move("verified" if case and case["verified_at"] else "monitoring")
                 run.last_event_id = event_id
@@ -397,6 +427,7 @@ class Simulator:
                     not conditions["damaged"] and not self.in_manual_outage(dev_id))
         self.truth[dev_id]["online"] = cellular
         self.engine.store.update("devices", "id", dev_id, {"connected": int(cellular)})
+        self.publish_health(dev_id, conditions, run.connected_route)
         run.move("device_changed", 2.0)
 
     def device_demo_route(self, dev_id: str) -> str | None:
@@ -454,6 +485,7 @@ class Simulator:
             eng.store.update("devices", "id", dev_id, {"connected": int(route == "cellular")})
             await self._send(dev_id, "check_in", route=route, battery_demo=True)
             run.connected_route = route
+            self.publish_health(dev_id, conditions, route)
             run.reported_mobile = route == "cellular"
             run.move("attention" if conditions["low_battery"] else "ready",
                      None if conditions["low_battery"] else 2.0)
@@ -518,6 +550,8 @@ class Simulator:
 
     def drain_battery(self, dev_id: str) -> None:
         self.clock.pause()
+        self.engine.diagnostics.loss(dev_id, self.clock.now(), "Simulated abrupt power loss",
+                                     self.engine.diagnostic_network(dev_id))
         self.truth[dev_id].update(online=False, battery=0)
         self.engine.store.update("devices", "id", dev_id, {"connected": 0})
         event_id = self.engine.log("action", "Battery depleted. The alarm powered off.", dev_id,

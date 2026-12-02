@@ -30,6 +30,9 @@ def boundary(config):
     ("/api/config", "", 200),
     ("/api/device-signals", OPERATOR, 401),
     ("/api/device-signals", INGEST, 200),
+    ("/api/device-health", OPERATOR, 401),
+    ("/api/device-health", INGEST, 200),
+    ("/api/device-health", "", 401),
     ("/webhooks/loss-of-connectivity", "", 401),
 ])
 def test_operator_and_ingestion_access_are_separate(path, key, status):
@@ -52,6 +55,7 @@ def test_public_demo_disables_ingestion_and_guards_requests():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=boundary(config)), base_url="https://test") as client:
             assert (await client.post("/webhooks/loss-of-connectivity", json={})).status_code == 403
             assert (await client.post("/api/device-signals", json={})).status_code == 403
+            assert (await client.post("/api/device-health", json={})).status_code == 403
             assert (await client.post("/api/sim/reset", json={}, headers={"Origin": "https://other.example"})).status_code == 403
             assert (await client.post("/api/sim/reset", content="x" * 65537)).status_code == 413
             async def chunks():

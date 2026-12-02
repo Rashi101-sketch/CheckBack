@@ -5,6 +5,7 @@ import { cx, GROUPS, hhmm } from "../lib/format";
 import type { CaseDetail, Snapshot } from "../lib/types";
 import { SourceChip } from "./ActivityFeed";
 import { PhoneLinks } from "./PhoneLinks";
+import { DeviceDiagnosis } from "./DeviceDiagnosis";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -97,6 +98,7 @@ export function CaseDrawer({ caseId, s, onClose, onError }: { caseId: number; s:
             </header>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mx-5 mb-3"><DeviceDiagnosis deviceId={d.device.id} version={s.version} /></div>
               <div className={cx("mx-5 mb-4 rounded-xl p-4", g.bg)}>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{open ? "Next" : "Outcome"}</div>
                 <div className="mt-1 font-medium text-ink dark:text-white">{open ? c.next_action : `Protected at ${hhmm(c.verified_at)}: ${c.fixed_by}`}</div>

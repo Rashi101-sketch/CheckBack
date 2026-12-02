@@ -74,9 +74,24 @@ CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT, direction TEXT, channel TEXT, party TEXT, device_id TEXT, case_id INTEGER, body TEXT
 );
+CREATE TABLE IF NOT EXISTS device_health (
+    device_id TEXT PRIMARY KEY,
+    session TEXT, seq INTEGER, sampled_at TEXT, received_at TEXT,
+    interval_s INTEGER, fields TEXT, previous_battery TEXT, last_healthy_at TEXT,
+    source TEXT
+);
+CREATE TABLE IF NOT EXISTS health_losses (
+    device_id TEXT PRIMARY KEY,
+    lost_at TEXT, received_at TEXT, reason TEXT, snapshot TEXT, network TEXT
+);
+CREATE INDEX IF NOT EXISTS health_losses_time ON health_losses(lost_at);
+CREATE TABLE IF NOT EXISTS health_network (
+    postcode TEXT PRIMARY KEY, status TEXT, checked_at TEXT, source TEXT
+);
 """
 
-TABLES = ["clients", "devices", "outages", "cases", "events", "api_log", "messages"]
+TABLES = ["clients", "devices", "outages", "cases", "events", "api_log", "messages",
+          "device_health", "health_losses", "health_network"]
 
 
 class Store:

@@ -18,6 +18,28 @@ export interface Client {
   story: string | null;
 }
 
+export interface Diagnosis {
+  device_id: string;
+  last_loss_at: string | null;
+  loss_received_at: string | null;
+  loss_reason: string | null;
+  network: { status: string; source: string; checked_at: string } | null;
+  last_healthy_at: string | null;
+  last_report_at: string | null;
+  last_test_signal_at: string | null;
+  health_overdue: boolean;
+  current_findings: { title: string; at: string; next_check: string }[];
+  source: string;
+  last_known_services: { key: string; label: string; value: string | number | boolean; at: string; fresh_at_loss: boolean }[];
+  causes: { code: string; title: string; certainty: string; evidence: string[]; next_check: string; engineer: string }[];
+  delivery_verified: boolean;
+  delivery_verified_at: string | null;
+  summary: string;
+  next_action: string;
+  engineer: string;
+  limitations: string;
+}
+
 export interface Device {
   id: string;
   client_id: string;

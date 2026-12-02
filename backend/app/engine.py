@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from . import geo
 from .catalog import DEVICE_MODELS
 from .config import MELBOURNE, Settings
+from .diagnostics import Diagnostics, stamp
 from .sim import SimClock, Simulator
 from .store import Store, dumps
 from .telstra import TelstraClient
@@ -182,6 +183,36 @@ class Engine:
         self.nudge_budget = float(settings.nudge_rate_per_min)
         self.budget_at: datetime | None = None
         self._lock = asyncio.Lock()
+        self.diagnostics = Diagnostics(store, clock)
+        self._diagnosis_cache: dict[str, tuple[tuple, dict]] = {}
+
+    def diagnostic_network(self, dev_id: str) -> dict | None:
+        if getattr(self.sim, "in_manual_outage", lambda _: False)(dev_id):
+            return {"status": "outage", "source": "Outage simulator", "checked_at": stamp(self.clock.now()),
+                    "started_at": self.sim.manual_outage.get("started_at")}
+        dev, client = self.device(dev_id), self.client_for_device(dev_id)
+        for outage in self.current_outages():
+            if self.device_inside(dev, client, outage)[0]:
+                check = self.store.one("SELECT * FROM health_network WHERE postcode=?", (outage["postcode"],))
+                return {"status": "outage", "source": check["source"] if check else "Network Availability",
+                        "checked_at": check["checked_at"] if check else stamp(self.clock.now()), "started_at": outage["start_ts"]}
+        check = self.store.one("SELECT * FROM health_network WHERE postcode=?", (client["postcode"],))
+        if check and check["status"] == "outage":
+            # The postcode may have an outage while Location Verification places this pendant
+            # outside it. Do not turn a shared postcode lookup into a device-level diagnosis.
+            return {**check, "status": "area_outage_not_matching_device"}
+        return check
+
+    def diagnosis(self, dev_id: str) -> dict:
+        key = (self.store.version, int(self.clock.now().timestamp() / 5))
+        cached = self._diagnosis_cache.get(dev_id)
+        if cached and cached[0] == key:
+            return cached[1]
+        case = self.store.one("SELECT * FROM cases WHERE device_id=? ORDER BY id DESC LIMIT 1", (dev_id,))
+        result = self.diagnostics.analyze(self.device(dev_id), self.client_for_device(dev_id), case,
+                                          self.diagnostic_network(dev_id))
+        self._diagnosis_cache[dev_id] = (key, result)
+        return result
 
     # ------------------------------------------------------------- lookups
     def log(self, kind: str, text: str, device_id: str | None = None, case_id: int | None = None,
@@ -262,6 +293,8 @@ class Engine:
             return
         self.area_checked[postcode] = now
         resp = await self.telstra.network_status(suburb, state, postcode, demo_timeline=True)
+        provenance = self.store.one("SELECT mode FROM api_log WHERE api='Network Availability' ORDER BY id DESC LIMIT 1") or {}
+        self.diagnostics.network(postcode, bool(resp.get("current")), provenance.get("mode", "unknown"))
         for bucket, state_now in (("current", "current"), ("past", "ended"),
                                   ("near_future", "upcoming"), ("far_future", "upcoming")):
             for item in resp.get(bucket) or []:
@@ -405,6 +438,7 @@ class Engine:
         self.log("signal", f"Telstra: {client['name']}'s {dev['model']} lost connectivity - "
                            f"{reason_text(reason)} (code {reason}).", dev["id"])
         outage = await self._covering_outage(dev, client)
+        self.diagnostics.loss(dev["id"], when, reason_text(reason), self.diagnostic_network(dev["id"]))
         case = self.open_case(dev["id"])
         if case:
             self.set_case(case, reason_code=reason)
@@ -490,6 +524,8 @@ class Engine:
                 call = self.store.one("SELECT id FROM api_log ORDER BY id DESC LIMIT 1")
                 call_id = call["id"]
                 current = len(result.get("current") or [])
+                provenance = self.store.one("SELECT mode FROM api_log WHERE id=?", (call_id,)) or {}
+                self.diagnostics.network(client["postcode"], bool(current), provenance.get("mode", "unknown"))
                 message = (f"{current} active outage records returned for {client['suburb']}."
                            if current else f"No active outage was reported for {client['suburb']}.")
                 self.log("insight", message, dev["id"], case_id, source="Network Availability")

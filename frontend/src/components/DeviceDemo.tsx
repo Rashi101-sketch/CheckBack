@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { cx, sourceBadge } from "../lib/format";
 import type { BatteryAction, BatteryDemo, Device, DeviceConditions, Snapshot } from "../lib/types";
 import { SourceChip } from "./ActivityFeed";
+import { DeviceDiagnosis } from "./DeviceDiagnosis";
 import "./device-demo.css";
 
 const STAGES: Record<BatteryDemo["stage"], { label: string; hint: string }> = {
@@ -239,6 +240,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                 <dd className="mt-1 text-sm font-semibold">{verified ? "Verified" : rejected ? "Old test rejected" : awaitingProof ? "Awaiting proof" : stage === "monitoring" ? "No recovery needed" : "Ready to simulate"}</dd>
               </div>
             </dl>
+            <DeviceDiagnosis deviceId={device.id} version={s.version} />
             {(rejected || stage === "attention") && recoveryCase?.owner && (
               <p className="mt-2 rounded-lg border border-amber-500/30 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">
                 Case open · <strong>{recoveryCase.owner}</strong><br />{recoveryCase.next_action}
