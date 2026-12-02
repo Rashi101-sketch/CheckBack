@@ -61,11 +61,11 @@ class World:
         self.engine: Engine
 
     async def build(self, speed: float = 120.0) -> None:
-        self.store.reset()
         self.operations, self.fleet_name = False, ""
         if settings.operations:
             await self._build_operations()
             return
+        self.store.reset()
         # 1. The outage this demo is built on: Telstra's own record for Footscray (live or recorded).
         self.telstra = TelstraClient(settings, self.store)
         record, source = await self.telstra.outage_record(AREA["suburb"], AREA["state"], AREA["postcode"])
@@ -95,11 +95,23 @@ class World:
         """A provider's own fleet on real signals (see app/ops.py): real time, nothing simulated."""
         path = Path(settings.fleet_csv)
         clients, devices = load_fleet(path.read_text(encoding="utf-8"))
+        # A restart resumes this fleet; never replace another fleet or erase open cases.
+        existing = {d["id"]: d for d in self.store.q("SELECT * FROM devices")}
+        incoming = {d["id"]: d for d in devices}
+        if existing and (set(existing) != set(incoming) or any(
+            existing[k]["msisdn"] != incoming[k]["msisdn"] or
+            existing[k]["client_id"] != incoming[k]["client_id"] for k in incoming
+        )):
+            raise RuntimeError("Database belongs to a different fleet. Use a separate CHECKBACK_DB; existing cases were preserved.")
         self.operations, self.fleet_name = True, path.name
         for c in clients:
-            self.store.insert("clients", c)
+            if self.store.one("SELECT id FROM clients WHERE id = ?", (c["id"],)):
+                self.store.update("clients", "id", c["id"], {k: v for k, v in c.items() if k != "id"})
+            else:
+                self.store.insert("clients", c)
         for d in devices:
-            self.store.insert("devices", d)
+            if d["id"] not in existing:
+                self.store.insert("devices", d)
         areas: dict[tuple[str, str], int] = {}
         for c in clients:
             areas[(c["suburb"], c["postcode"])] = areas.get((c["suburb"], c["postcode"]), 0) + 1

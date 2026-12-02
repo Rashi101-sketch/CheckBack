@@ -16,10 +16,18 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fleet-example.csv"
 
 
 @pytest.fixture
-def operations():
+def operations(tmp_path, monkeypatch):
+    from app.main import world
+    from app.store import Store
+    old_path = settings.db_path
+    object.__setattr__(settings, "db_path", str(tmp_path / "operations.db"))
+    store = Store(settings.db_path)
+    monkeypatch.setattr(world, "store", store)
     object.__setattr__(settings, "fleet_csv", str(EXAMPLE))  # settings are frozen; tests switch the mode
     yield
     object.__setattr__(settings, "fleet_csv", "")
+    object.__setattr__(settings, "db_path", old_path)
+    store.conn.close()
 
 
 def test_fleet_file_loads_and_explains_bad_rows():
@@ -97,3 +105,74 @@ def test_demo_controls_are_off_in_operations_mode(operations):
         r = client.post("/api/device-signals", json={"msisdn": "61400010004", "kind": "test", "seq": 1,
                                                        "ts": client.get("/api/state").json()["now"]})
         assert r.status_code == 200
+
+
+def test_restart_preserves_open_cases_tests_and_history(operations):
+    from app.main import World
+
+    async def run():
+        first = World(direct_webhook=True)
+        await first.build()
+        await first.engine.on_loss_event({"msisdn": "61412345678", "eventTime": iso(first.clock.now()),
+                                          "lossOfConnectReason": 1})
+        case = first.engine.open_case("A001")
+        first.store.update("cases", "id", case["id"], {"owner": "Operator Jane"})
+        first.store.update("devices", "id", "A001", {"last_test_seq": 17})
+        first.engine.log("note", "Keep this audit note", case_id=case["id"])
+        await first.close()
+        first.store.conn.close()
+        second = World(direct_webhook=True)
+        try:
+            await second.build()
+            assert second.engine.open_case("A001")["owner"] == "Operator Jane"
+            assert second.engine.device("A001")["last_test_seq"] == 17
+            assert second.store.one("SELECT id FROM events WHERE text = ?", ("Keep this audit note",))
+        finally:
+            await second.close()
+            second.store.conn.close()
+    asyncio.run(run())
+
+
+def test_different_fleet_is_rejected_without_erasing_data(operations):
+    from app.main import World
+
+    async def run():
+        world = World(direct_webhook=True)
+        await world.build()
+        world.store.update("devices", "id", "A001", {"msisdn": "61499999999"})
+        try:
+            with pytest.raises(RuntimeError, match="different fleet"):
+                await world.build()
+            assert world.engine.device("A001")["msisdn"] == "61499999999"
+        finally:
+            await world.close()
+            world.store.conn.close()
+    asyncio.run(run())
+
+
+def test_unconnected_actions_never_claim_delivery(operations):
+    from app.main import World
+
+    async def run():
+        world = World(direct_webhook=True)
+        await world.build()
+        try:
+            dev = world.engine.device("A001")
+            case = world.engine._new_case(dev, None, "awaiting_test", False, None, world.clock.now(), "Test")
+            # No reconnect API is connected here: the proposed API says so, and the diagnosis goes to a person.
+            status, answer = await world.engine.reconnect.request(dev["msisdn"])
+            assert (status, answer["code"]) == (501, "NOT_AVAILABLE")
+            world.store.x("UPDATE outages SET state_now = 'ended'")  # during an outage the diagnosis would wait
+            await world.engine._triage(case, dev)
+            assert world.engine.case(case["id"])["rung"] == "guided_restart"
+            assert not world.store.one("SELECT id FROM events WHERE text LIKE 'Network nudge sent%'")
+            world.engine._enter_command(world.engine.case(case["id"]), dev)
+            result = await world.engine.approve_family_text(case["id"])
+            assert not result["ok"] and "not configured" in result["error"]
+            assert world.store.one("SELECT id FROM messages WHERE direction = 'draft'")
+            assert not world.store.one("SELECT id FROM messages WHERE direction = 'out'")
+            assert not world.store.one("SELECT id FROM events WHERE text LIKE '%SMS command sent%'")
+        finally:
+            await world.close()
+            world.store.conn.close()
+    asyncio.run(run())
