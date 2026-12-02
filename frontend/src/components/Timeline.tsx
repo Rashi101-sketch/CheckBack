@@ -29,15 +29,17 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
   const pct = Math.max(0, Math.min(100, ((now - start) / (end - start)) * 100));
   const cur = currentChapter(s);
   const batteryRunning = Object.values(s.battery_demos ?? {}).some((run) => !run.last_event_id);
+  const simulationRunning = batteryRunning || Boolean(s.manual_outage?.active);
   let caption = cur.caption;
-  if (batteryRunning) caption = "Fleet playback is paused during the device simulation.";
+  if (s.manual_outage?.active) caption = "Manual area outage active. Restore service from the map to start automatic recovery.";
+  else if (batteryRunning) caption = "Fleet playback is paused during the device simulation.";
   else if (cur.id === "before" && Object.keys(s.battery_demos ?? {}).length) caption = "Select a green alarm to try another recovery.";
 
   return (
     <div className="rounded-xl bg-white px-3 py-2.5 shadow-card ring-1 ring-slate-200/70 dark:bg-slate-900 dark:ring-white/10">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          disabled={busy || batteryRunning}
+          disabled={busy || simulationRunning}
           onClick={() => run(s.running ? api.pause : api.play)}
           className="inline-flex h-8 items-center gap-1.5 rounded-md bg-ink px-2.5 text-xs font-medium text-white hover:bg-ink-3 disabled:opacity-50 dark:bg-white dark:text-ink dark:hover:bg-slate-200"
         >
@@ -47,7 +49,7 @@ export function Timeline({ s, onError }: { s: Snapshot; onError: (m: string) => 
           {s.chapters.map((c) => (
             <button
               key={c.id}
-              disabled={busy || batteryRunning}
+              disabled={busy || simulationRunning}
               title={c.caption}
               onClick={() => run(() => api.chapter(c.id))}
               className={cx(

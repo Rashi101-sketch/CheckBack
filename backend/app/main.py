@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .catalog import DEVICE_MODELS
+from . import geo
 from .config import BASE_DIR, MELBOURNE, settings
 from .engine import Engine, iso
 from .fleet import load_fleet
@@ -150,6 +151,7 @@ class World:
                           "operations": self.operations, "fleet_file": self.fleet_name}
         if not self.operations:
             snap["battery_demos"] = self.sim.battery_snapshot()
+            snap["manual_outage"] = self.sim.manual_outage
         return snap
 
     def view(self, view: str, ident: str) -> dict:
@@ -303,8 +305,11 @@ def _demo_only() -> None:
 
 
 def _fleet_replay_ready() -> None:
+    if world.sim.manual_outage and world.sim.manual_outage["active"]:
+        raise HTTPException(409, "Restore the manual outage before playing the fleet story.")
     if world.sim.active_devices:
         raise HTTPException(409, "Finish or reset the device simulations before playing the fleet story.")
+    world.sim.manual_outage = None
 
 
 class Chapter(Input):
@@ -417,6 +422,36 @@ class Jump(Input):
 
 class Toggle(Input):
     on: bool
+
+
+class ManualOutage(Input):
+    on: bool
+    lat: float = Field(default=-37.8015, ge=-37.88, le=-37.70, allow_inf_nan=False)
+    lon: float = Field(default=144.8975, ge=144.80, le=145.05, allow_inf_nan=False)
+    radius_m: float = Field(default=1000, ge=250, le=2500, allow_inf_nan=False)
+
+
+@app.post("/api/sim/outage")
+async def manual_outage(body: ManualOutage) -> dict:
+    _demo_only()
+    async with world.lock:
+        sim = world.sim
+        if body.on:
+            if sim.manual_outage and sim.manual_outage["active"]:
+                current = sim.manual_outage
+                if (current["lat"], current["lon"], current["radius_m"]) == (body.lat, body.lon, body.radius_m):
+                    return {"ok": True}
+                raise HTTPException(409, "Restore the current hexagon before placing another outage.")
+            if world.engine.current_outages():
+                raise HTTPException(409, "The fleet story already has an active outage. Select Before or reset the story first.")
+            ring = geo.hexagon(body.lat, body.lon, body.radius_m)
+            for dev_id in sim.manual | sim.family_manual:
+                dev = world.engine.device(dev_id)
+                client = world.engine.client_for_device(dev_id)
+                if dev["carrier"] == "Telstra" and geo.point_in_area(client["lat"], client["lon"], [ring]):
+                    raise HTTPException(409, "Release the linked phone inside this area before starting the outage.")
+        sim.set_manual_outage(body.on, body.lat, body.lon, body.radius_m)
+        return {"ok": True}
 
 
 @app.post("/api/sim/play")
@@ -597,7 +632,7 @@ async def twin_claim(device_id: str, body: Claim) -> dict:
         return {"ok": True, "pendant": [], "family": []}
     async with world.lock:
         _known_device(device_id)
-        if body.on and device_id in world.sim.active_devices:
+        if body.on and (device_id in world.sim.active_devices or world.sim.in_manual_outage(device_id)):
             raise HTTPException(409, "This alarm is in the console's device simulation.")
         group = world.claims[body.role]
         (group.add if body.on else group.discard)(device_id)
@@ -624,7 +659,7 @@ async def twin_restart(device_id: str) -> dict:
     _demo_only()
     async with world.lock:
         _known_device(device_id)
-        if device_id in world.sim.active_devices:
+        if device_id in world.sim.active_devices or world.sim.in_manual_outage(device_id):
             raise HTTPException(409, "This alarm is in the console's device simulation.")
         await world.sim.twin_restart(device_id)
         world.engine.log("action", f"{world.engine.client_for_device(device_id).get('name')}'s pendant was "
@@ -638,7 +673,7 @@ async def twin_test(device_id: str) -> dict:
     _demo_only()
     async with world.lock:
         _known_device(device_id)
-        if device_id in world.sim.active_devices:
+        if device_id in world.sim.active_devices or world.sim.in_manual_outage(device_id):
             raise HTTPException(409, "The console's device simulation sends its own test.")
         if not world.sim.truth[device_id]["online"]:
             return {"sent": False, "reason": "No network: the pendant can't send anything yet"}

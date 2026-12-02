@@ -481,7 +481,10 @@ class Engine:
             dev = self.device(case["device_id"])
             client = self.client_for_device(dev["id"])
             call_id = None
-            if dev["carrier"] == "Telstra":
+            if getattr(self.sim, "in_manual_outage", lambda _: False)(dev["id"]):
+                self.log("insight", "The alarm is inside the manual hexagon outage. Mobile service is blocked; Wi-Fi backup remains available.",
+                         dev["id"], case_id, source="Outage simulator")
+            elif dev["carrier"] == "Telstra":
                 result = await self.telstra.network_status(client["suburb"], client["state"], client["postcode"],
                                                            demo_timeline=True, trace=True)
                 call = self.store.one("SELECT id FROM api_log ORDER BY id DESC LIMIT 1")
@@ -498,7 +501,7 @@ class Engine:
 
     async def demo_telemetry(self, dev_id: str, conditions: dict[str, bool], changes: dict[str, bool], *,
                              mobile_lost: bool, connected_route: str | None, target_route: str | None,
-                             battery_percent: int) -> int:
+                             battery_percent: int, network_blocked: bool = False) -> int:
         """Receive synthetic hardware telemetry through the demo's recovery workflow."""
         async with self._lock:
             dev = self.device(dev_id)
@@ -532,6 +535,9 @@ class Engine:
                 connection = "simulated Wi-Fi backup" if target_route == "wifi" else "mobile network"
                 text = f"The device is starting a connection to the {connection}. Waiting for registration."
                 source = "Device simulator"
+            elif network_blocked and not target_route:
+                text = "Mobile service is blocked by the simulated area outage. Wi-Fi backup is disabled."
+                source = "Outage simulator"
             elif not target_route:
                 text = "Both connection modules are disabled. No alarm path is available."
             else:
@@ -541,7 +547,8 @@ class Engine:
             return case["id"]
 
     async def plan_demo_recovery(self, case_id: int, conditions: dict[str, bool], *,
-                                 connected_route: str | None, target_route: str | None) -> None:
+                                 connected_route: str | None, target_route: str | None,
+                                 network_blocked: bool = False) -> None:
         async with self._lock:
             case = self.case(case_id)
             steps = []
@@ -551,7 +558,9 @@ class Engine:
                 steps.append("Turn Power on.")
             if conditions["low_battery"]:
                 steps.append("Battery charging to 90%." if conditions["charging"] else "Connect the charger.")
-            if not conditions["radio"] and not conditions["wifi"]:
+            if network_blocked and not conditions["wifi"]:
+                steps.append("Restore the simulated area outage or enable Wi-Fi backup.")
+            elif not conditions["radio"] and not conditions["wifi"]:
                 steps.append("Enable Mobile radio or simulated Wi-Fi backup.")
             if steps:
                 action = " ".join(steps) + " Recovery testing starts automatically once the device is ready."
@@ -564,9 +573,10 @@ class Engine:
             if conditions["damaged"]:
                 self._escalate(case, action, "Field support - R. Patel", action)
                 return
-            status = "reconnected_test_pending" if connected_route else "awaiting_test"
+            status = ("reconnected_test_pending" if connected_route else
+                      "offline_explained" if network_blocked else "awaiting_test")
             self.set_case(case, status=status, owner="On-duty operator", people_needed=1,
-                          rung=None, next_action=action)
+                          explained=int(network_blocked), rung=None, next_action=action)
             self.log("decision", action, case["device_id"], case_id)
 
     async def complete_demo_test(self, case_id: int, seq: int, route: str) -> None:

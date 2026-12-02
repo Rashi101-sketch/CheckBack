@@ -47,7 +47,7 @@ export default function Console() {
             <Counters s={s} />
           </div>
           <div className="relative h-[420px] min-w-0 lg:h-auto lg:min-h-0">
-            <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} onSelectDevice={s.config.operations ? undefined : openDemo} />
+            <FleetMap s={s} selectedCase={selected} onSelectCase={setSelected} onSelectDevice={s.config.operations ? undefined : openDemo} simulateOutage />
             {!s.config.operations && (
               <div className="absolute left-2 top-2 z-[400] rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow dark:bg-slate-900 dark:text-slate-200">
                 {activeDemos.length > 0 ? (

@@ -86,7 +86,8 @@ def test_demo_controls_are_off_in_operations_mode(operations):
     with TestClient(app) as client:
         assert client.get("/api/health").json()["operations"] is True
         for path, body in [("/api/sim/chapter", {"id": "ken"}), ("/api/sim/play", None), ("/api/sim/reset", None),
-                           ("/api/twin/A001/test", None), ("/api/sim/rehearse", None)]:
+                           ("/api/twin/A001/test", None), ("/api/sim/rehearse", None),
+                           ("/api/sim/outage", {"on": True})]:
             r = client.post(path, json=body)
             assert r.status_code == 409, path
         # The provider's feed still works.

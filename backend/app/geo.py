@@ -74,6 +74,19 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def hexagon(lat: float, lon: float, radius_m: float) -> Ring:
+    """Six vertices on the earth, in the same (lon, lat) order as outage polygons."""
+    p, l, distance = math.radians(lat), math.radians(lon), radius_m / 6_371_000.0
+    points = []
+    for i in range(6):
+        bearing = math.radians(i * 60)
+        y = math.asin(math.sin(p) * math.cos(distance) + math.cos(p) * math.sin(distance) * math.cos(bearing))
+        x = l + math.atan2(math.sin(bearing) * math.sin(distance) * math.cos(p),
+                         math.cos(distance) - math.sin(p) * math.sin(y))
+        points.append((math.degrees(x), math.degrees(y)))
+    return points
+
+
 def centroid(rings: list[Ring]) -> tuple[float, float]:
     """Return (lat, lon): the mean of all vertices. Good enough for small areas."""
     pts = [p for ring in rings for p in ring]

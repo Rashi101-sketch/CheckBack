@@ -99,9 +99,12 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
   const stage = demo?.stage;
   const recoveryCase = s.cases.find((item) => item.id === demo?.case_id);
   const rejected = stage === "awaiting_fresh_test";
+  const areaBlocked = Boolean(s.manual_outage?.active && s.manual_outage.device_ids.includes(device.id));
   const defaultStatus = stage ? STAGES[stage] : { label: device.connected ? "Checked in" : "Offline",
     hint: "Change a device condition. Recovery runs automatically once restored." };
-  const status = demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Restored · checking delivery", hint: "A fresh delivery test starts automatically." } :
+  const status = areaBlocked && stage === "attention" && !demo?.route && demo?.conditions?.power && !demo.conditions.damaged && !demo.conditions.low_battery ?
+    { label: "Mobile area outage", hint: "Restore area service from the map or enable Wi-Fi backup. Recovery testing follows automatically." } :
+    demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Restored · checking delivery", hint: "A fresh delivery test starts automatically." } :
     demo?.auto_receipt_pending ? { label: "Awaiting simulated receipt", hint: "The simulated family contact will confirm delivery automatically." } : defaultStatus;
   const client = s.clients.find((c) => c.id === device.client_id)!;
   const activeHere = Boolean(demo && !demo.last_event_id);
@@ -116,7 +119,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
   const connecting = !online && (Boolean(demo?.connecting_route) || stage === "reconnecting");
   const canTest = online && (stage === "ready" || rejected);
   const connectionLabel = online ? demo?.route === "wifi" ? "Wi-Fi backup" : "Mobile online" :
-    connecting ? demo?.connecting_route === "wifi" ? "Connecting Wi-Fi" : "Connecting mobile" : "Offline";
+    connecting ? demo?.connecting_route === "wifi" ? "Connecting Wi-Fi" : "Connecting mobile" : areaBlocked ? "Area outage" : "Offline";
   const verified = stage === "verified" && Boolean(recoveryCase?.verified_at);
   const awaitingProof = Boolean(demo && stage !== "monitoring" && !verified);
   const light = conditions.damaged ? "damaged" : !conditions.power ? "off" : online ? "online" : connecting ? "searching" : "off";

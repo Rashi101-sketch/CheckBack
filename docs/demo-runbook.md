@@ -49,6 +49,14 @@ Say, “CheckBack closes the loop on the alarm, all the way to the person receiv
 
 No phones, or a phone fails? On the Recovery step press **No phones? Simulate it**: the same flow runs with simulated people (about 10 seconds).
 
+## Manual hexagon outage on the console map
+
+Open **Outage simulator** on the map. Choose **Place hexagon on map**, click an area, and select a radius from 250 m to 2.5 km. The outline previews the number of Telstra alarms inside it. Press **Start outage** to interrupt their simulated mobile service; alarms outside the hexagon and other carriers stay unchanged.
+
+Open an affected alarm and enable **Wi-Fi** to demonstrate backup delivery while the area is down. Choose **Restore area service** on the map to start paced check-ins and fresh delivery tests. An alarm becomes protected only after its recipient receives the test. Power, low battery, disabled radios and hardware damage remain independent conditions and must also be resolved.
+
+These actions are labelled **Outage simulator** in the event history. They do not represent a live Telstra outage report. Fleet story playback stays paused until the area is restored and device recovery has settled. **Reset demo** clears the area and all simulated device conditions.
+
 ## Questions judges may ask
 
 - **What's live?** Open the console's **API inspector**: every call is badged *Live sandbox*, *Recorded sandbox* or *Simulated*. The **Run live check** button calls all four APIs on the spot.

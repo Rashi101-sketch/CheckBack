@@ -6,7 +6,7 @@ const ORDER: { g: Group; hint: string }[] = [
   { g: "checking", hint: "Being fixed automatically: waiting, nudging, or asking the device for a test" },
   { g: "person", hint: "A named person is on it: a call, a family restart, or a visit" },
   { g: "urgent", hint: "Silent where there is no outage: someone checks on them now" },
-  { g: "offline", hint: "Offline because of the Telstra outage: waiting for service to return" },
+  { g: "offline", hint: "Offline because of an area outage: waiting for service to return" },
   { g: "hidden", hint: "On another network: Telstra can't see these alarms, so they wait for the daily test" },
 ];
 
@@ -20,7 +20,7 @@ export function Counters({ s }: { s: Snapshot }) {
   const affected = views.filter((v) => v.case).length;
   const protectedN = counts.get("protected") || 0;
   const pct = affected ? Math.round((protectedN / affected) * 100) : 0;
-  const sinceRestore = phase === "recovery" || phase === "settled" ? minutesBetween(s.scenario.outage_end, s.now) : null;
+  const sinceRestore = !s.manual_outage && (phase === "recovery" || phase === "settled") ? minutesBetween(s.scenario.outage_end, s.now) : null;
   const areaClients = new Set(s.clients.filter((c) => c.postcode === s.scenario.postcode).map((c) => c.id));
   const areaDevices = s.devices.filter((d) => areaClients.has(d.client_id));
   const inArea = areaDevices.length;

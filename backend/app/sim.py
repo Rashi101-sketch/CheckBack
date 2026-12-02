@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from .config import MELBOURNE
+from . import geo
 from .replay import replay
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,7 @@ class Simulator:
         self._seq = itertools.count()
         self._twin_tasks: set[asyncio.Task] = set()
         self.battery_runs: dict[str, BatteryRun] = {}
+        self.manual_outage: dict | None = None
         self._device_tick_at: float | None = None
         for t in truth.values():
             t.setdefault("online", True)
@@ -299,7 +301,35 @@ class Simulator:
             self.clock.jump_to(self.clock.now() + timedelta(seconds=now - self._device_tick_at))
         self._device_tick_at = now
 
-    def set_device_conditions(self, dev_id: str, changes: dict[str, bool]) -> None:
+    def in_manual_outage(self, dev_id: str) -> bool:
+        return bool(self.manual_outage and self.manual_outage["active"] and
+                    dev_id in self.manual_outage["device_ids"])
+
+    def set_manual_outage(self, active: bool, lat: float, lon: float, radius_m: float) -> None:
+        """A synthetic area fault, separate from real or recorded Telstra outage evidence."""
+        if active:
+            ring = geo.hexagon(lat, lon, radius_m)
+            affected = [d["id"] for d in self.devices.values() if d["carrier"] == "Telstra" and
+                        geo.point_in_area(self.engine.client_for_device(d["id"])["lat"],
+                                          self.engine.client_for_device(d["id"])["lon"], [ring])]
+            self.manual_outage = {"active": True, "lat": lat, "lon": lon, "radius_m": radius_m,
+                                  "ring": [[y, x] for x, y in ring], "device_ids": affected}
+            text = f"Manual hexagon outage started. Mobile service blocked for {len(affected)} Telstra alarms inside the simulated area. Wi-Fi is unaffected."
+        else:
+            if not self.manual_outage or not self.manual_outage["active"]:
+                return
+            self.manual_outage["active"] = False
+            affected = self.manual_outage["device_ids"]
+            text = "Manual hexagon outage cleared. Mobile service is available again. Each alarm must check in and pass a fresh delivery test."
+        self.clock.pause()
+        self.engine.log("outage" if active else "recovery", text, source="Outage simulator", actor="Operator (you)")
+        for index, dev_id in enumerate(affected):
+            message = ("Simulated area outage interrupted mobile service. Device controls are unchanged." if active else
+                       "Simulated area service restored. Checking device conditions before reconnecting.")
+            self.set_device_conditions(dev_id, {}, network_change=message)
+            self.battery_runs[dev_id].due += min(index * 0.12, 2.0)
+
+    def set_device_conditions(self, dev_id: str, changes: dict[str, bool], *, network_change: str | None = None) -> None:
         previous = self.battery_runs.get(dev_id)
         device = self.engine.device(dev_id)
         conditions = dict(previous.conditions) if previous and previous.conditions else {
@@ -308,7 +338,7 @@ class Simulator:
             "damaged": False, "charging": False,
         }
         changed = {key: value for key, value in changes.items() if conditions[key] != value}
-        if not changed:
+        if not changed and not network_change:
             return
         was_active = bool(self.active_devices)
         self.clock.pause()
@@ -320,9 +350,9 @@ class Simulator:
         current_route = (previous.connected_route if previous and previous.conditions
                          else "cellular" if device["connected"] else None)
         route_still_active = conditions["power"] and not conditions["damaged"] and (
-            (current_route == "cellular" and conditions["radio"]) or
+            (current_route == "cellular" and conditions["radio"] and not self.in_manual_outage(dev_id)) or
             (current_route == "wifi" and conditions["wifi"]))
-        harmless = (set(changed) <= {"wifi", "charging"} and
+        harmless = (not network_change and set(changed) <= {"wifi", "charging"} and
                     ("wifi" not in changed or (current_route == "cellular" and route_still_active)) and
                     ("charging" not in changed or not conditions["low_battery"]))
         descriptions = {
@@ -333,7 +363,7 @@ class Simulator:
             "damaged": ("Simulated hardware repaired", "Hardware damage simulated"),
             "charging": ("Charger disconnected", "Charger connected"),
         }
-        text = ". ".join(descriptions[key][int(value)] for key, value in changed.items()) + "."
+        text = network_change or ". ".join(descriptions[key][int(value)] for key, value in changed.items()) + "."
         case = self.engine.case(previous.case_id) if previous and previous.case_id and (active or harmless) else None
         if harmless:
             connection = "Mobile connection" if current_route == "cellular" else "Wi-Fi backup" if current_route else "Connection"
@@ -363,7 +393,8 @@ class Simulator:
         run.pending_changes.update(changed)
         if "low_battery" in changed:
             self.truth[dev_id]["battery"] = 0.05 if conditions["low_battery"] else 0.9
-        cellular = bool(device["connected"]) and conditions["power"] and conditions["radio"] and not conditions["damaged"]
+        cellular = (bool(device["connected"]) and conditions["power"] and conditions["radio"] and
+                    not conditions["damaged"] and not self.in_manual_outage(dev_id))
         self.truth[dev_id]["online"] = cellular
         self.engine.store.update("devices", "id", dev_id, {"connected": int(cellular)})
         run.move("device_changed", 2.0)
@@ -373,7 +404,7 @@ class Simulator:
         conditions = run.conditions
         if not conditions or not conditions["power"] or conditions["damaged"] or self.truth[dev_id]["battery"] <= 0:
             return None
-        if conditions["radio"]:
+        if conditions["radio"] and not self.in_manual_outage(dev_id):
             return "cellular"
         return "wifi" if conditions["wifi"] else None
 
@@ -386,6 +417,7 @@ class Simulator:
             run.case_id = await eng.demo_telemetry(dev_id, conditions, run.pending_changes,
                                                   mobile_lost=mobile_lost, connected_route=run.connected_route,
                                                   target_route=self.device_demo_route(dev_id),
+                                                  network_blocked=self.in_manual_outage(dev_id),
                                                   battery_percent=round(self.truth[dev_id]["battery"] * 100))
             run.pending_changes.clear()
             run.reported_mobile = mobile_connected
@@ -398,7 +430,7 @@ class Simulator:
         elif run.stage == "routing":
             target_route = self.device_demo_route(dev_id)
             await eng.plan_demo_recovery(run.case_id, conditions, connected_route=run.connected_route,
-                                         target_route=target_route)
+                                         target_route=target_route, network_blocked=self.in_manual_outage(dev_id))
             if conditions["charging"] and conditions["low_battery"]:
                 run.move("charging", 3.0)
             elif target_route and target_route != run.connected_route:

@@ -53,7 +53,7 @@ export function TopBar({ s, connected, onInspector, onPhones }: { s: Snapshot | 
           {sc && (
             <span className={cx(pill, phaseCls)}>
               {phase === "outage" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-urgent" />}
-              {sc.suburb} {sc.postcode} · {sc.technology} · {phaseText}
+              {s?.manual_outage ? `Simulated hexagon · ${phaseText}` : `${sc.suburb} ${sc.postcode} · ${sc.technology} · ${phaseText}`}
             </span>
           )}
           {sc && (

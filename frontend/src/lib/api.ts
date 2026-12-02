@@ -57,6 +57,8 @@ export const api = {
     call<{ ok: boolean }>(`/api/cases/${id}/action`, { action, actor: "Operator (you)", ...extra }),
   play: () => call("/api/sim/play", {}),
   pause: () => call("/api/sim/pause", {}),
+  outage: (on: boolean, area?: { lat: number; lon: number; radius_m: number }) =>
+    call<{ ok: boolean }>("/api/sim/outage", { on, ...area }),
   reset: () => call("/api/sim/reset", {}),
   speed: (speed: number) => call("/api/sim/speed", { speed }),
   autopilot: (on: boolean) => call("/api/sim/autopilot", { on }),

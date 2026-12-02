@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "rea
 import { Circle, MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
 import { deviceGroups, GROUPS } from "../lib/format";
 import type { Snapshot } from "../lib/types";
+import { OutageSimulator } from "./OutageSimulator";
 
 const FOOTSCRAY: [number, number] = [-37.8015, 144.8975];
 // Footscray and its neighbouring suburbs: what the map shows until someone moves it.
@@ -121,14 +122,16 @@ function FlyTo({ target }: { target: [number, number] | null }) {
   return null;
 }
 
-export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, minimal = false }: {
+export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, simulateOutage = false, minimal = false }: {
   s: Snapshot;
   selectedCase: number | null;
   onSelectCase: (id: number) => void;
   onSelectDevice?: (id: string) => void;
+  simulateOutage?: boolean;
   minimal?: boolean; // embedded previews: no legend, wheel zoom only after a click
 }) {
   const [tiles, setTiles] = useState(true);
+  const [outagePlacing, setOutagePlacing] = useState(false);
   const moved = useRef(false);
   const views = useMemo(() => deviceGroups(s), [s]);
   const clients = useMemo(() => new Map(s.clients.map((c) => [c.id, c])), [s.clients]);
@@ -175,6 +178,7 @@ export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, minima
         />
         <KeepSized extra={extra} moved={moved} wheelOnClick={minimal} />
         <FlyTo target={target} />
+        {simulateOutage && !s.config.operations && <OutageSimulator s={s} onPlacing={setOutagePlacing} />}
         {tiles && (
           <TileLayer
             className="muted-tiles"
@@ -224,7 +228,8 @@ export function FleetMap({ s, selectedCase, onSelectCase, onSelectDevice, minima
           const canOpenDevice = v.group === "ok" || v.group === "protected" || (demo && !demo.last_event_id);
           return (
             <Marker
-              key={d.id}
+              key={`${d.id}-${outagePlacing}`}
+              interactive={!outagePlacing}
               position={[cl.lat, cl.lon]}
               title={onSelectDevice && canOpenDevice ? `Simulate ${cl.name}'s alarm` : `${cl.name}'s alarm`}
               zIndexOffset={spotlight ? 500 : v.group === "outside" ? -200 : 0}

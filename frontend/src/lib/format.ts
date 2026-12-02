@@ -32,6 +32,11 @@ export type Phase = "before" | "outage" | "recovery" | "settled";
 
 /** Where the story is: before the outage, during it, recovering, or settled. */
 export function phaseOf(s: Snapshot): Phase {
+  if (s.manual_outage?.active) return "outage";
+  if (s.manual_outage) {
+    const pending = s.manual_outage.device_ids.some((id) => s.battery_demos?.[id]?.stage !== "verified");
+    return pending ? "recovery" : "settled";
+  }
   const o = s.outages.find((x) => x.postcode === s.scenario.postcode && x.state_now !== "upcoming");
   if (!o) return "before";
   if (o.state_now === "current") return "outage";
@@ -53,13 +58,14 @@ export function deviceGroups(s: Snapshot): Map<string, DeviceView> {
   const clients = new Map(s.clients.map((c) => [c.id, c]));
   const latestCase = new Map<string, Case>();
   for (const c of [...s.cases].sort((a, b) => a.id - b.id)) latestCase.set(c.device_id, c);
-  const outageStarted = phaseOf(s) !== "before";
+  const outageStarted = s.outages.some((o) => o.postcode === s.scenario.postcode && o.state_now !== "upcoming");
   for (const d of s.devices) {
     const client = clients.get(d.client_id)!;
-    const poweringOff = s.battery_demos?.[d.id]?.stage === "powering_off";
-    const c = poweringOff ? undefined : latestCase.get(d.id);
+    const demoStage = s.battery_demos?.[d.id]?.stage;
+    const deviceChanging = demoStage === "powering_off" || demoStage === "device_changed";
+    const c = deviceChanging ? undefined : latestCase.get(d.id);
     let group: Group;
-    if (poweringOff) group = "checking";
+    if (deviceChanging) group = "checking";
     else if (c) group = c.group;
     else if (client.postcode !== s.scenario.postcode) group = "outside";
     else if (d.carrier !== "Telstra" && outageStarted) group = "hidden";
@@ -79,6 +85,7 @@ export function sourceBadge(mode: string): { label: string; cls: string } {
 }
 
 export const SOURCE_STYLE: Record<string, string> = {
+  "Outage simulator": "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/30",
   "Loss of Connectivity": "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-400/30",
   "Network Availability": "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-400/30",
   "Location Verification": "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-400/30",

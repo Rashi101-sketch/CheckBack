@@ -197,6 +197,14 @@ export interface NotVisible {
 }
 
 export interface Snapshot {
+  manual_outage?: {
+    active: boolean;
+    lat: number;
+    lon: number;
+    radius_m: number;
+    ring: [number, number][];
+    device_ids: string[];
+  } | null;
   now: string;
   running: boolean;
   speed: number;
