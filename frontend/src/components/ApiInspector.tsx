@@ -1,168 +1,140 @@
-import { ChevronRight, Lightbulb, Loader2, PlugZap, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, ChevronRight, Lightbulb, Loader2, MapPin, Radio, ShieldCheck, WifiOff, X, Zap } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { cx, hhmm, sourceBadge } from "../lib/format";
 import type { ApiRow, Snapshot } from "../lib/types";
 
-const APIS = ["Network Availability", "Loss of Connectivity", "Location Verification", "Location Retrieval"];
-
-const ROLE: Record<string, string> = {
-  "Network Availability": "Is there an outage where this alarm is? When did service return?",
-  "Loss of Connectivity": "Which alarm SIMs dropped off the network, and why (reason code).",
-  "Location Verification": "Is this mobile pendant inside the outage area? (yes / no / partly)",
-  "Location Retrieval": "Roughly where is a pendant whose silence isn't explained?",
-};
+const APIS = [
+  { name: "Loss of Connectivity", Icon: WifiOff, role: "Which alarm lost its mobile connection?", decision: "Open a recovery case" },
+  { name: "Network Availability", Icon: Radio, role: "Is there an outage in the area?", decision: "Separate outage from unexplained silence" },
+  { name: "Location Verification", Icon: ShieldCheck, role: "Is the pendant inside the affected area?", decision: "Check whether the outage applies" },
+  { name: "Location Retrieval", Icon: MapPin, role: "Where should we investigate next?", decision: "Find the area for the next network check" },
+];
 
 export const PROPOSED = [
-  { name: "Reconnect nudge", ask: "Expose Cisco Control Center's Cancel Location as a rate-limited API, so a stuck SIM can be told to re-register.", why: "Fixes stuck devices without anyone visiting. CheckBack paces nudges to protect network signalling." },
-  { name: "Back-online event", ask: "Add a 'reconnected' notification to Loss of Connectivity.", why: "Today there is a loss event but no restore event, so recovery must be inferred." },
-  { name: "Settable detection time", ask: "Let life-safety SIMs choose a shorter silent-loss detection time.", why: "A pendant that dies quietly should be noticed in minutes, not hours." },
-  { name: "Outage webhooks", ask: "Push Network Availability changes (started, restored) instead of polling.", why: "Recovery checks start the moment Telstra marks service restored." },
-  { name: "Outage areas as polygons", ask: "Return affected_area for every record (the sandbox sends none).", why: "Match alarms to an outage precisely instead of by postcode." },
+  { name: "Reconnect nudge", ask: "A paced API to re-register a stuck SIM, based on Control Center’s Cancel Location.", why: "Recover stranded alarms remotely.", label: "Simulated in demo" },
+  { name: "Back-online event", ask: "Notify CheckBack when the SIM reconnects.", why: "Start delivery verification sooner.", label: "Suggested capability" },
+  { name: "Settable detection time", ask: "Let providers choose the silent-loss detection window for critical alarms.", why: "Notice silent devices sooner.", label: "Suggested capability" },
+  { name: "Outage webhooks", ask: "Push outage and restoration events instead of repeated polling.", why: "Reduce calls and start recovery promptly.", label: "Suggested capability" },
+  { name: "Outage areas as polygons", ask: "Include the affected area in every outage response.", why: "Target the affected devices more precisely.", label: "Suggested capability" },
 ];
 
 function Json({ text }: { text: string | null | undefined }) {
-  if (!text) return <div className="text-slate-400">–</div>;
+  if (!text) return <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-500 dark:bg-white/5">No body recorded.</p>;
   let pretty = text;
-  try {
-    pretty = JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    /* show raw */
-  }
-  return <pre className="max-h-64 overflow-auto rounded-md bg-ink p-2.5 text-[11px] leading-relaxed text-emerald-100 dark:bg-white dark:text-ink">{pretty}</pre>;
+  try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch { /* retain the original response */ }
+  return <pre className="max-h-56 overflow-auto rounded-lg bg-slate-950 p-3 text-[11px] leading-relaxed text-emerald-100">{pretty}</pre>;
 }
 
-function CallRow({ r }: { r: ApiRow }) {
+function CallRow({ row }: { row: ApiRow }) {
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState<ApiRow | null>(null);
-  const badge = sourceBadge(r.mode);
-  const toggle = () => {
-    // The live snapshot carries summaries only; fetch this call's bodies when it's opened.
-    if (!open && !full) fetch(`/api/telstra/calls/${r.id}`).then((x) => (x.ok ? x.json() : null)).then(setFull).catch(() => undefined);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const badge = sourceBadge(row.mode);
+  async function toggle() {
     setOpen(!open);
-  };
-  return (
-    <li className="rounded-lg border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900">
-      <button onClick={toggle} className="flex w-full items-start gap-2 px-3 py-2 text-left">
-        <ChevronRight size={14} className={cx("mt-0.5 shrink-0 text-slate-400 transition", open && "rotate-90")} />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
-            <span className="font-semibold text-ink dark:text-white">{r.api}</span>
-            <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-semibold", badge.cls)}>{badge.label}</span>
-            <span className={cx("rounded px-1.5 py-0.5 font-mono text-[10px]", r.status >= 400 || r.status === 0 ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300")}>
-              {r.status || "ERR"}
-            </span>
-            <span className="ml-auto text-[11px] tabular-nums text-slate-400">{hhmm(r.sim_ts)} · {r.ms} ms</span>
-          </span>
-          <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">{r.method} {r.path}</span>
-          <span className="mt-0.5 block text-[12px] text-slate-600 dark:text-slate-300">{r.summary}</span>
+    if (open || full || loading) return;
+    setLoading(true);
+    setError(null);
+    try { setFull(await api.apiCall(row.id)); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not load this call."); }
+    finally { setLoading(false); }
+  }
+  return <li className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900">
+    <button onClick={toggle} aria-expanded={open} className="flex w-full items-start gap-2.5 px-3 py-3 text-left">
+      <ChevronRight size={14} className={cx("mt-1 shrink-0 text-slate-400 transition-transform", open && "rotate-90")} />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-ink dark:text-white">{row.api}</span>
+          <span className={cx("rounded-full px-2 py-0.5 text-[10px] font-medium", badge.cls)}>{badge.label}</span>
+          <span className="ml-auto text-[10px] tabular-nums text-slate-400">{hhmm(row.sim_ts)}</span>
         </span>
-      </button>
-      {open && (
-        <div className="grid gap-2 border-t border-slate-100 p-3 text-[11px] dark:border-white/5">
-          <div>
-            <div className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Request</div>
-            <Json text={full ? full.request : "…"} />
-          </div>
-          <div>
-            <div className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Response</div>
-            <Json text={full ? full.response : "…"} />
-          </div>
-          <div className="text-slate-400">Correlation ID {r.correlation_id}. Tokens are never logged.</div>
-        </div>
-      )}
-    </li>
-  );
+        <span title={row.summary} className="mt-1 block truncate text-xs text-slate-500 dark:text-slate-400">{row.summary}</span>
+      </span>
+      <span className={cx("mt-0.5 rounded-md px-1.5 py-0.5 font-mono text-[10px]", row.status >= 400 || !row.status ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700")}>{row.status || "ERR"}</span>
+    </button>
+    {open && <div className="space-y-3 border-t border-slate-100 px-3 pb-3 pt-2 dark:border-white/10">
+      <div className="flex items-center gap-2 text-[11px] text-slate-500"><span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold dark:bg-white/10">{row.method}</span><code className="min-w-0 break-all">{row.path}</code><span className="ml-auto shrink-0">{row.ms} ms</span></div>
+      {loading ? <p role="status" className="flex items-center gap-2 py-2 text-xs text-slate-500"><Loader2 size={13} className="animate-spin" />Loading evidence…</p> : error ? <p role="alert" className="text-xs text-amber-700">{error}</p> : <div className="grid gap-3 sm:grid-cols-2">
+        <div><p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Request</p><Json text={full?.request} /></div>
+        <div><p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Response</p><Json text={full?.response} /></div>
+      </div>}
+      <p className="break-all text-[10px] text-slate-400">Correlation ID · {row.correlation_id}</p>
+    </div>}
+  </li>;
 }
 
 export function ApiInspector({ s, onClose }: { s: Snapshot; onClose: () => void }) {
-  const [tab, setTab] = useState<"calls" | "proposed">("calls");
-  const [filter, setFilter] = useState<string>("all");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState<"used" | "suggested">("used");
+  const [filter, setFilter] = useState("all");
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null);
-  const rows = s.api_log.filter((r) => filter === "all" || r.api === filter);
-  const counts = s.pipeline.api_calls;
-
-  const liveCheck = async () => {
+  const rows = s.api_log.filter((row) => filter === "all" || row.api === filter);
+  const used = APIS.filter((item) => (s.pipeline.api_calls[item.name] || 0) > 0).length;
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  async function liveCheck() {
     setChecking(true);
     setCheck(null);
     try {
-      const res = await api.liveCheck();
-      setCheck({ ok: res.all_live, text: res.all_live ? `All ${res.calls.length} calls answered live by the Telstra sandbox just now.` : "Some calls fell back to recorded answers. See the list." });
+      const result = await api.liveCheck();
+      setCheck({ ok: result.all_live, text: result.all_live ? "All four APIs answered live." : "Some calls used recorded responses. See the evidence below." });
       setFilter("all");
-    } catch (e) {
-      setCheck({ ok: false, text: (e as Error).message });
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[1000] flex justify-end bg-ink/30 backdrop-blur-[1px] dark:bg-black/50" onClick={onClose}>
-      <aside onClick={(e) => e.stopPropagation()} className="flex h-full w-full max-w-[560px] animate-slideIn flex-col bg-slate-50 shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-slate-900">
-          <PlugZap size={18} className="text-brand-dark" />
-          <h2 className="font-semibold text-ink dark:text-white">Telstra API inspector</h2>
-          <button onClick={onClose} className="ml-auto rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/10" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="flex gap-1 border-b border-slate-200 bg-white px-3 dark:border-white/10 dark:bg-slate-900">
-          {(["calls", "proposed"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={cx("border-b-2 px-3 py-2 text-[13px] font-medium", tab === t ? "border-brand text-ink dark:text-white" : "border-transparent text-slate-500 dark:text-slate-400")}>
-              {t === "calls" ? "Calls this demo made" : "APIs we propose"}
-            </button>
-          ))}
-        </div>
-        {tab === "calls" ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="space-y-2 border-b border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900">
-              <div className="grid grid-cols-2 gap-2">
-                {APIS.map((a) => (
-                  <button key={a} onClick={() => setFilter(filter === a ? "all" : a)} className={cx("rounded-lg border px-2.5 py-2 text-left transition", filter === a ? "border-ink bg-slate-50 dark:bg-white/5" : "border-slate-200 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5")}>
-                    <div className="flex items-center justify-between text-[12px] font-semibold text-ink dark:text-white">
-                      {a} <span className="tabular-nums text-slate-500 dark:text-slate-400">{counts[a] || 0}</span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">{ROLE[a]}</div>
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={liveCheck}
-                  disabled={checking || !s.config.live_capable}
-                  title={s.config.live_capable ? "Call all four APIs against the Telstra sandbox now" : "This server has no sandbox credentials (offline replay)"}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand-dark px-3 py-1.5 text-[13px] font-medium text-white hover:bg-emerald-800 disabled:opacity-40"
-                >
-                  {checking ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />} Run live check
-                </button>
-                {check && <span className={cx("text-[12px]", check.ok ? "text-emerald-700" : "text-amber-700")}>{check.text}</span>}
-                {!s.config.live_capable && !check && <span className="text-[12px] text-slate-500 dark:text-slate-400">Offline: showing recorded sandbox answers.</span>}
-              </div>
-            </div>
-            <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-              {rows.map((r) => <CallRow key={r.id} r={r} />)}
-              {rows.length === 0 && <li className="py-8 text-center text-sm text-slate-400">No calls yet.</li>}
-            </ul>
+    } catch (err) { setCheck({ ok: false, text: err instanceof Error ? err.message : "Sandbox check failed." }); }
+    finally { setChecking(false); }
+  }
+  return <dialog ref={dialog} aria-labelledby="api-panel-title" onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    className="fixed inset-y-0 left-auto right-0 m-0 h-full max-h-none w-full max-w-3xl border-0 bg-slate-50 p-0 text-ink shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-sm dark:bg-slate-950 dark:text-white">
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex items-start gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-slate-900">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><Radio size={19} /></span>
+        <div className="min-w-0 flex-1"><h2 id="api-panel-title" className="text-lg font-semibold tracking-tight">Network intelligence</h2><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">The signals behind each recovery decision.</p></div>
+        <button autoFocus onClick={onClose} aria-label="Close API panel" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"><X size={18} /></button>
+      </header>
+      <div role="tablist" aria-label="API sections" className="flex gap-5 border-b border-slate-200 bg-white px-5 dark:border-white/10 dark:bg-slate-900">
+        {(["used", "suggested"] as const).map((item) => <button key={item} role="tab" id={`api-tab-${item}`} aria-controls={`api-panel-${item}`} aria-selected={tab === item}
+          tabIndex={tab === item ? 0 : -1}
+          onClick={() => setTab(item)} onKeyDown={(event) => { if (event.key === "ArrowRight" || event.key === "ArrowLeft") { const next = item === "used" ? "suggested" : "used"; setTab(next); document.getElementById(`api-tab-${next}`)?.focus(); } }}
+          className={cx("border-b-2 py-3 text-xs font-semibold", tab === item ? "border-emerald-600 text-emerald-700 dark:text-emerald-300" : "border-transparent text-slate-400")}>
+          {item === "used" ? "APIs used" : "Suggested APIs"}<span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10">{item === "used" ? used : PROPOSED.length}</span>
+        </button>)}
+      </div>
+      <div role="tabpanel" id={`api-panel-${tab}`} aria-labelledby={`api-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-5">
+        {tab === "used" ? <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500 dark:text-slate-400">Four integrations. Each answers a different question.</p>
+            <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-medium text-slate-500 dark:border-white/10 dark:bg-slate-900">{s.mode === "live" ? "Check each call for its source" : "Recorded sandbox responses"}</span>
           </div>
-        ) : (
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-            <p className="text-[13px] text-slate-600 dark:text-slate-300">
-              What CheckBack would do with five small additions to Telstra's APIs. The reconnect nudge runs in this demo as a
-              <b> simulated proposed API</b>, labelled as such in the call list.
-            </p>
-            {PROPOSED.map((p) => (
-              <div key={p.name} className="rounded-lg border border-violet-200 bg-white p-3 dark:bg-slate-900">
-                <div className="flex items-center gap-2 font-semibold text-ink dark:text-white">
-                  <Lightbulb size={15} className="text-violet-600" /> {p.name}
-                </div>
-                <div className="mt-1 text-[13px] text-slate-700 dark:text-slate-200">{p.ask}</div>
-                <div className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">{p.why}</div>
-              </div>
-            ))}
+          <div className="grid gap-3 sm:grid-cols-2">{APIS.map(({ name, Icon, role, decision }) => {
+            const latest = s.api_log.find((row) => row.api === name);
+            const badge = latest ? sourceBadge(latest.mode) : null;
+            return <button key={name} aria-pressed={filter === name} onClick={() => setFilter(filter === name ? "all" : name)}
+              className={cx("rounded-xl border bg-white p-3.5 text-left transition dark:bg-slate-900", filter === name ? "border-emerald-500 ring-1 ring-emerald-500/20" : "border-slate-200 hover:border-emerald-400 dark:border-white/10")}>
+              <span className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300"><Icon size={16} /></span><span className="flex-1 text-xs font-semibold">{name}</span><span className="text-xs tabular-nums text-slate-400">{s.pipeline.api_calls[name] || 0}</span></span>
+              <span className="mt-3 block text-[13px] font-medium leading-snug">{role}</span>
+              <span className="mt-1.5 flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-slate-400"><ArrowRight size={12} className="mt-0.5 shrink-0" />{decision}</span>
+              <span className={cx("mt-3 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium", badge?.cls || "bg-slate-100 text-slate-400 dark:bg-white/5")}>{badge?.label || "Not called yet"}</span>
+            </button>;
+          })}</div>
+          <div className="mb-3 mt-6 flex items-center justify-between gap-3"><h3 className="text-xs font-semibold">Call evidence <span className="ml-1 font-normal text-slate-400">{rows.length}</span></h3>
+            {filter !== "all" && <button onClick={() => setFilter("all")} className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">Show all APIs</button>}
+            {s.config.live_capable && <button onClick={liveCheck} disabled={checking} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50 dark:border-white/10 dark:bg-slate-900">{checking ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}Check sandbox</button>}
           </div>
-        )}
-      </aside>
+          {check && <p role="status" className={cx("mb-3 rounded-lg p-2.5 text-xs", check.ok ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>{check.text}</p>}
+          <ul className="space-y-2">{rows.map((row) => <CallRow key={row.id} row={row} />)}{rows.length === 0 && <li className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-xs text-slate-400">No calls for this API yet.</li>}</ul>
+        </> : <>
+          <div className="mb-4 rounded-xl border border-violet-200 bg-violet-50 p-4 dark:border-violet-500/20 dark:bg-violet-500/5"><p className="flex items-center gap-2 text-sm font-semibold text-violet-900 dark:text-violet-200"><Lightbulb size={16} />What would make recovery faster?</p><p className="mt-1.5 text-xs leading-relaxed text-violet-700 dark:text-violet-300">Five proposed additions to Telstra’s APIs. These are suggestions; the reconnect nudge is simulated in this demo.</p></div>
+          <ol className="space-y-3">{PROPOSED.map((proposal, index) => <li key={proposal.name} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
+            <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-violet-50 text-[11px] font-semibold text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{String(index + 1).padStart(2, "0")}</span>
+            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">{proposal.name}</h3><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-medium text-slate-500 dark:bg-white/5">{proposal.label}</span></div><p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{proposal.ask}</p><p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"><ArrowRight size={12} />{proposal.why}</p></div>
+          </li>)}</ol>
+        </>}
+      </div>
     </div>
-  );
+  </dialog>;
 }

@@ -6,7 +6,7 @@
 2. Start the server:
    - With internet and the Telstra key in `backend\.env`: `.\start.ps1 -Telstra live -Phones`
    - Without reliable internet: `.\start.ps1 -Phones` (recorded sandbox answers; the story is identical)
-3. Open `http://127.0.0.1:8000/console` and click **Phones**. Scan:
+3. Open `http://127.0.0.1:8000/console` and choose **More → Connect demo phones**. Scan:
    - QR 1 with **phone A** → it becomes Arthur's pendant.
    - QR 2 with **phone B** → it becomes Sam, his daughter.
 
@@ -59,10 +59,10 @@ These actions are labelled **Outage simulator** in the event history. They do no
 
 ## Questions judges may ask
 
-- **What's live?** Open the console's **API inspector**: every call is badged *Live sandbox*, *Recorded sandbox* or *Simulated*. The **Run live check** button calls all four APIs on the spot.
+- **What's live?** Open the console's **APIs** panel: every call is badged *Live sandbox*, *Recorded sandbox* or *Simulated*. The **Check sandbox** button calls all four APIs on the spot.
 - **What does the AI do?** Open **Ask the Copilot** → "Why is Ken on the list?". Every tool call is shown. It reads data and writes drafts; it can't send or close anything. (Google Gemini with a key; rules without one.)
 - **How would a provider adopt it?** Shadow pilot: CheckBack reads their test feed and Telstra's signals, and suggests; their staff still decide. `/report` is what their manager gets after each outage.
-- **What would you need from Telstra?** The **APIs we propose** tab in the inspector: reconnect nudge, back-online event, settable detection time, outage webhooks, outage polygons.
+- **What would you need from Telstra?** The **Suggested APIs** tab in the inspector: reconnect nudge, back-online event, settable detection time, outage webhooks, outage polygons.
 
 ## Checks after any code change
 

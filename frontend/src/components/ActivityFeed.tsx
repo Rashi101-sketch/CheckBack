@@ -1,5 +1,6 @@
 import { cx, hhmm, SOURCE_STYLE } from "../lib/format";
 import type { EventRow } from "../lib/types";
+import { flowMessage } from "../lib/flow";
 
 export function SourceChip({ source }: { source: string }) {
   return (
@@ -23,7 +24,7 @@ export function ActivityFeed({ events, onCase, limit = 40 }: { events: EventRow[
           <li key={e.id} className="flex animate-fadeUp gap-2.5 rounded-md px-2 py-1.5 text-[13px] hover:bg-slate-50 dark:hover:bg-white/5">
             <span className="w-10 shrink-0 pt-0.5 text-[11px] tabular-nums text-slate-400">{hhmm(e.ts)}</span>
             <span className="min-w-0 flex-1">
-              <span className="text-slate-700 dark:text-slate-200">{e.text}</span>
+              <span title={e.text} className="text-slate-700 dark:text-slate-200">{flowMessage(e).title}</span>
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <SourceChip source={e.source} />
                 {e.case_id && onCase && (

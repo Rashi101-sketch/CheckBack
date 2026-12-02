@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ApiInspector } from "../components/ApiInspector";
 import { CaseDrawer } from "../components/CaseDrawer";
-import { CopilotButton, CopilotPanel } from "../components/CopilotPanel";
+import { CopilotPanel } from "../components/CopilotPanel";
 import { Counters } from "../components/Counters";
 import { DeviceDemo } from "../components/DeviceDemo";
 import { FleetMap } from "../components/FleetMap";
@@ -34,7 +34,7 @@ export default function Console() {
 
   return (
     <div className="flex min-h-screen flex-col bg-paper lg:h-screen lg:overflow-hidden">
-      <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} onPhones={() => setPhones(true)} />
+      <TopBar s={s} connected={connected} onInspector={() => setInspector(true)} onPhones={() => setPhones(true)} onCopilot={() => setCopilot(true)} />
       {!s ? (
         <div className="grid flex-1 place-items-center text-sm text-slate-500 dark:text-slate-400">{error || "Connecting to CheckBack…"}</div>
       ) : (
@@ -93,7 +93,7 @@ export default function Console() {
       )}
       {s && inspector && <ApiInspector s={s} onClose={() => setInspector(false)} />}
       {s && phones && <PhonesModal s={s} onClose={() => setPhones(false)} />}
-      {s && (copilot ? <CopilotPanel onClose={() => setCopilot(false)} onOpenCase={setSelected} /> : <CopilotButton onClick={() => setCopilot(true)} />)}
+      {s && copilot && <CopilotPanel onClose={() => setCopilot(false)} onOpenCase={setSelected} />}
       <Toast message={toast} onDone={() => setToast(null)} />
     </div>
   );

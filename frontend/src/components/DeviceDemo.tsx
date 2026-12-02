@@ -2,6 +2,7 @@ import { Activity, BatteryCharging, BatteryLow, Check, Loader2, Power, Radio, Sh
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { cx, sourceBadge } from "../lib/format";
+import { flowMessage, shortAction } from "../lib/flow";
 import type { BatteryAction, BatteryDemo, Device, DeviceConditions, Snapshot } from "../lib/types";
 import { SourceChip } from "./ActivityFeed";
 import { DeviceDiagnosis } from "./DeviceDiagnosis";
@@ -19,8 +20,8 @@ const STAGES: Record<BatteryDemo["stage"], { label: string; hint: string }> = {
   family: { label: "Awaiting receipt", hint: "Confirm the test arrived in the recovery flow." },
   verified: { label: "Protection verified", hint: "A fresh test reached the alarm’s intended recipient." },
   unverified: { label: "Verification pending", hint: "Open the recovery case to review the test result." },
-  device_changed: { label: "Device changed", hint: "Waiting for the device signal to reach CheckBack." },
-  routing: { label: "Choosing the next step", hint: "Choosing a recovery action from the current device state." },
+  device_changed: { label: "Change detected", hint: "Waiting for the device signal." },
+  routing: { label: "Choosing recovery", hint: "Checking power and available connections." },
   attention: { label: "Needs attention", hint: "Restore the device using the controls below." },
   monitoring: { label: "Connection available", hint: "Change a device condition to try another situation." },
   sending: { label: "Sending test", hint: "The alarm is preparing a fresh test." },
@@ -106,7 +107,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
   const status = areaBlocked && stage === "attention" && !demo?.route && demo?.conditions?.power && !demo.conditions.damaged && !demo.conditions.low_battery ?
     { label: "Mobile area outage", hint: "Restore area service from the map or enable Wi-Fi backup. Recovery testing follows automatically." } :
     demo?.auto_test_pending ? { label: rejected ? "Old test rejected" : "Restored · checking delivery", hint: "A fresh delivery test starts automatically." } :
-    demo?.auto_receipt_pending ? { label: "Awaiting simulated receipt", hint: "The simulated family contact will confirm delivery automatically." } : defaultStatus;
+    demo?.auto_receipt_pending ? { label: "Waiting for receipt", hint: "The simulated family contact is confirming delivery." } : defaultStatus;
   const client = s.clients.find((c) => c.id === device.client_id)!;
   const activeHere = Boolean(demo && !demo.last_event_id);
   const outage = device.carrier === "Telstra" && s.outages.some((o) => o.state_now === "current" && o.postcode === client.postcode);
@@ -128,6 +129,8 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
   const events = demo ? s.events.filter((e) => e.device_id === device.id && e.kind !== "status" &&
     e.id >= demo.first_event_id && (!demo.last_event_id || e.id <= demo.last_event_id)).reverse() : [];
   const networkCall = s.api_log.find((r) => r.id === demo?.network_call_id);
+  const progress = stage === "verified" ? 4 : stage && ["ready", "sending", "testing", "verifying", "family", "confirming", "family_verifying", "awaiting_fresh_test"].includes(stage) ? 3 :
+    stage && ["off", "attention", "charging", "reconnecting"].includes(stage) ? 2 : stage && ["checking", "routing"].includes(stage) ? 1 : 0;
 
   useEffect(() => {
     const el = dialog.current;
@@ -198,7 +201,7 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                 {waiting && <Loader2 size={13} className="mr-1.5 inline animate-spin" />}
                 {stage === "attention" && conditions.damaged ? "Repair required" : status.label}
               </p>
-              <p className="mb-3 mt-1 min-h-8 text-xs leading-relaxed text-slate-300">{stage === "attention" ? recoveryCase?.next_action || status.hint : status.hint}</p>
+              <p className="mb-3 mt-1 min-h-8 text-xs leading-relaxed text-slate-300">{shortAction(stage === "attention" ? recoveryCase?.next_action || status.hint : status.hint)}</p>
               <p className="mb-2 text-[11px] font-medium text-slate-400">Simulated controls</p>
               <div className="demo-controls" aria-label="Simulated device controls">
                 {CONTROL_ROWS.map(({ key, label, Icon, faultWhen }) => (
@@ -211,13 +214,14 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                   </button>
                 ))}
               </div>
-              {canTest && (
+              {canTest && !demo?.auto_test_pending && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-200"><Radio size={14} /> {demo?.auto_test_pending ? "Automatic test queued" : "Press SOS above"}</span>
-                  {stage === "ready" && <button type="button" disabled={pending} onClick={() => void runAction("replay_test")}
-                    className="ml-auto mt-2 rounded-md border border-white/15 px-2 py-1.5 text-xs text-slate-300 hover:bg-white/10 disabled:opacity-50">Replay old test</button>}
                 </div>
               )}
+              {stage === "ready" && <details className="mt-2 text-[11px] text-slate-400"><summary className="cursor-pointer">Advanced test</summary>
+                <button type="button" disabled={pending} onClick={() => void runAction("replay_test")} className="mt-2 rounded-md border border-white/15 px-2 py-1.5 text-slate-300 hover:bg-white/10">Replay old test</button>
+              </details>}
               {unavailable && <p className="mt-2 text-xs text-amber-200">{unavailable}</p>}
               {error && <p role="alert" className="mt-2 text-sm text-amber-200">{error}</p>}
             </div>
@@ -226,7 +230,12 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
             <div className="flex items-center gap-2">
               <Workflow size={18} className="text-brand-dark" />
               <h3 id="device-flow-title" className="font-semibold">Recovery flow</h3>
+              <span className="ml-auto rounded-full bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-400">Simulated device</span>
             </div>
+            <ol aria-label="Recovery progress" className="mt-3 grid grid-cols-5 gap-1">
+              {["Detect", "Check", "Recover", "Test", "Verified"].map((label, index) => <li key={label} aria-current={index === progress ? "step" : undefined}
+                className={cx("border-t-2 pt-1 text-center text-[10px] font-medium", stage && index <= progress ? "border-emerald-500 text-emerald-700 dark:text-emerald-300" : "border-slate-200 text-slate-400 dark:border-white/10")}>{label}</li>)}
+            </ol>
             <dl aria-live="polite" className="mt-3 grid grid-cols-2 gap-2">
               <div className={cx("rounded-lg border px-3 py-2 transition-colors duration-300", online ? "border-emerald-500/30 bg-protected-soft" : "border-slate-200 dark:border-white/15")}>
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400"><Radio size={13} /> Connection</dt>
@@ -241,11 +250,6 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
               </div>
             </dl>
             <DeviceDiagnosis deviceId={device.id} version={s.version} />
-            {(rejected || stage === "attention") && recoveryCase?.owner && (
-              <p className="mt-2 rounded-lg border border-amber-500/30 px-3 py-2 text-xs text-slate-700 dark:text-slate-200">
-                Case open · <strong>{recoveryCase.owner}</strong><br />{recoveryCase.next_action}
-              </p>
-            )}
             {events.length === 0 ? (
               <div className="my-5 flex min-h-32 flex-1 flex-col justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 dark:border-white/15 dark:bg-white/5">
                 <p className="text-sm font-medium">Choose a device condition to start.</p>
@@ -256,18 +260,20 @@ export function DeviceDemo({ device, s, onClose, onCase }: {
                 {events.map((e) => {
                   const Icon = EVENT_ICONS[e.kind] ?? Activity;
                   const origin = e.source === "Network Availability" && networkCall ? sourceBadge(networkCall.mode) : null;
+                  const message = flowMessage(e);
                   return (
                     <li key={e.id} className="demo-flow-event relative flex items-start gap-3 pb-1.5">
                       <span className={cx("relative grid h-8 w-8 shrink-0 place-items-center rounded-full", e.kind === "verified" ? "bg-protected-soft text-protected-ink" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>
                         <Icon size={15} />
                       </span>
                       <div className="min-w-0 flex-1 pt-0.5">
-                        <p className="text-[13px] leading-snug text-slate-700 dark:text-slate-300">{e.text}</p>
+                        <p title={e.text} className="text-[13px] font-medium leading-snug text-slate-800 dark:text-slate-200">{message.title}</p>
+                        {message.detail && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{message.detail}</p>}
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <SourceChip source={e.source} />
                           {origin && <span className={cx("rounded px-1.5 py-0.5 text-[10px] font-medium", origin.cls)}>{networkCall?.method} · {origin.label}</span>}
-                          {e.source === "Loss of Connectivity" && <span className="text-[11px] text-slate-500 dark:text-slate-400">Simulated callback</span>}
-                          {e.source === "Provider test feed" && <span className="text-[11px] text-slate-500 dark:text-slate-400">Simulated signal</span>}
+                          {e.source === "Loss of Connectivity" && <span className="text-[10px] text-slate-400">Simulated</span>}
+                          {e.source === "Provider test feed" && <span className="text-[10px] text-slate-400">Simulated</span>}
                         </div>
                       </div>
                       <time dateTime={e.ts} className="pt-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{e.ts.slice(11, 19)}</time>

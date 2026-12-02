@@ -1,4 +1,4 @@
-import type { BatteryAction, CaseDetail, DeviceConditions, Diagnosis, Snapshot } from "./types";
+import type { ApiRow, BatteryAction, CaseDetail, DeviceConditions, Diagnosis, Snapshot } from "./types";
 
 const KEY = "checkback.operator";
 
@@ -57,6 +57,7 @@ export type CaseActionName =
 export const api = {
   state: () => call<Snapshot>("/api/state"),
   diagnosis: (deviceId: string) => call<Diagnosis>(`/api/devices/${encodeURIComponent(deviceId)}/diagnosis`),
+  apiCall: (id: number) => call<ApiRow>(`/api/telstra/calls/${id}`),
   caseDetail: (id: number) => call<CaseDetail>(`/api/cases/${id}`),
   action: (id: number, action: CaseActionName, extra: { owner?: string; note?: string } = {}) =>
     call<{ ok: boolean }>(`/api/cases/${id}/action`, { action, actor: "Operator (you)", ...extra }),

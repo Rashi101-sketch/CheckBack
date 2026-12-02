@@ -10,7 +10,9 @@ param(
     # Let phones on the same Wi-Fi open the pendant and family pages (QR codes in the console)
     [switch]$Phones,
     # Skip the frontend build when nothing in frontend/ changed
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    # Optional development reloader. Keep off for a stable presentation process on Windows.
+    [switch]$Reload
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +63,7 @@ if ($Phones) {
     $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' -and $_.PrefixOrigin -ne 'WellKnown' } |
         Select-Object -First 1).IPAddress
-    if ($ip) { Write-Host "Phones on the same Wi-Fi: http://${ip}:$Port/  (use the console's Phones button for QR codes)" }
+    if ($ip) { Write-Host "Phones on the same Wi-Fi: http://${ip}:$Port/  (use More > Connect demo phones for QR codes)" }
 }
 
 $what = if ($Fleet) { "operations mode, fleet: $(Split-Path -Leaf $Fleet)" } else { 'demo story' }
@@ -70,7 +72,7 @@ Write-Host "  Console: http://127.0.0.1:$Port/console   Story: http://127.0.0.1:
 Push-Location $backend
 try {
     $serverArguments = @('-m', 'uvicorn', 'app.main:app', '--host', $bind, '--port', [string]$Port)
-    if (-not $Fleet) {
+    if (-not $Fleet -and $Reload) {
         $serverArguments += @('--reload', '--reload-dir', (Join-Path $backend 'app'))
     }
     & $python @serverArguments
